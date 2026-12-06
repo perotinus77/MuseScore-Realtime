@@ -1,6 +1,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
+#include <QFileInfo>
+#include <QFile>
+#include <QDir>
+#include <QStandardPaths>
 /*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
@@ -23,6 +27,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "notationmidiinput.h"
+#include "engraving/editing/undo.h"
 #include "audio/main/iaudioconfiguration.h"
 
 #include <QGuiApplication>
@@ -772,6 +777,7 @@ bool s_lastRegroupRhythms = true;
 bool s_lastDeSwing = false;
 bool s_lastPreserveVelocity = false;
 bool s_lastGenerateDynamics = false;
+bool s_lastSyncLiveMidi = false;
 int s_lastLatencyMs = -1; // auto-detected on first open
 int s_lastSplitIndex = 0; // No split (active staff only)
 int s_lastVoiceModeIndex = 1; // Chords only for pitched staves
@@ -846,6 +852,7 @@ void NotationMidiInput::stopRecording()
         req.deSwing = s_lastDeSwing;
         req.preserveVelocity = s_lastPreserveVelocity;
         req.generateDynamics = s_lastGenerateDynamics;
+        req.syncLiveMidi = s_lastSyncLiveMidi;
         req.latencyMs = s_lastLatencyMs;
         req.bufSize = static_cast<int>(bufSize);
         req.smpRate = static_cast<int>(smpRate);
@@ -896,6 +903,7 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
     bool deSwing = false;
     bool preserveVelocity = false;
     bool generateDynamics = false;
+    bool syncLiveMidi = false;
     int latencyMs = 20;
     int splitPitch = -1;
     mu::engraving::VoiceSeparationMode voiceMode = mu::engraving::VoiceSeparationMode::AutoPolyphony;
@@ -915,6 +923,8 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
         preserveVelocity = s_lastPreserveVelocity;
         s_lastGenerateDynamics = obj.value("generateDynamics").toBool(s_lastGenerateDynamics);
         generateDynamics = s_lastGenerateDynamics;
+        s_lastSyncLiveMidi = obj.value("syncLiveMidi").toBool(s_lastSyncLiveMidi);
+        syncLiveMidi = s_lastSyncLiveMidi;
         s_lastLatencyMs = obj.value("latencyMs").toInt(s_lastLatencyMs);
         latencyMs = s_lastLatencyMs;
         s_lastSplitIndex = obj.value("splitIndex").toInt(s_lastSplitIndex);
@@ -951,6 +961,79 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
 
         const bool isGrandStaff = isPartMultiStaff;
 
+        size_t measuresBefore = sc->nmeasures();
+        int preEndTick = m_recordingStartTick + measureTicks;
+        for (const auto& rn : compensatedNotes) preEndTick = std::max(preEndTick, rn.startTick + rn.durationTicks);
+
+        if (syncLiveMidi) {
+            QString scorePathStr;
+            if (globalContext() && globalContext()->currentProject()) {
+                scorePathStr = globalContext()->currentProject()->path().toQString();
+            }
+            QFileInfo fi(scorePathStr);
+            QString dirPath = (!scorePathStr.isEmpty() && !fi.absolutePath().isEmpty())
+                ? fi.absolutePath()
+                : QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/MuseScore4/Scores";
+            QDir().mkpath(dirPath);
+            QString baseName = (!scorePathStr.isEmpty() && !fi.completeBaseName().isEmpty())
+                ? fi.completeBaseName()
+                : QStringLiteral("Untitled");
+            std::string liveMidiPath = (dirPath + "/" + baseName + "_LivePerformance.mid").toStdString();
+            int recEndTick = std::max(m_recordingStartTick + 1, preEndTick);
+
+            if (isGrandStaff && recPart && splitPitch >= 0) {
+                staff_idx_t upperStaffIdx = engraving::track2staff(recPart->startTrack());
+                staff_idx_t lowerStaffIdx = upperStaffIdx + 1;
+                std::vector<mu::engraving::RecordedNote> upperRaw, lowerRaw;
+                for (const auto& rn : compensatedNotes) {
+                    if (rn.pitch >= splitPitch) upperRaw.push_back(rn);
+                    else lowerRaw.push_back(rn);
+                }
+                mu::engraving::MidiRecorder::syncLivePerformanceMidi(liveMidiPath, sc, upperStaffIdx, m_recordingStartTick, recEndTick, upperRaw);
+                mu::engraving::MidiRecorder::syncLivePerformanceMidi(liveMidiPath, sc, lowerStaffIdx, m_recordingStartTick, recEndTick, lowerRaw);
+            } else {
+                mu::engraving::MidiRecorder::syncLivePerformanceMidi(liveMidiPath, sc, staffIdx, m_recordingStartTick, recEndTick, compensatedNotes);
+            }
+
+            // Also write native ScoreName_LivePerformance.mscz (1/32 fine grid, straight unquantized feel, preserved velocities)
+            if (globalContext() && globalContext()->currentProject()) {
+                sc->startCmd(TranslatableString("undoableAction", "Prepare LivePerformance MSCZ"));
+                if (isGrandStaff && recPart && splitPitch >= 0) {
+                    staff_idx_t upperStaffIdx = engraving::track2staff(recPart->startTrack());
+                    staff_idx_t lowerStaffIdx = upperStaffIdx + 1;
+                    std::vector<mu::engraving::RecordedNote> upperNotes, lowerNotes;
+                    for (const auto& rn : compensatedNotes) {
+                        if (rn.pitch >= splitPitch) upperNotes.push_back(rn);
+                        else lowerNotes.push_back(rn);
+                    }
+                    if (!upperNotes.empty()) {
+                        auto uCh = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, 120, measureTicks, false, voiceMode, false, false);
+                        mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, uCh, false, true, false);
+                    }
+                    if (!lowerNotes.empty()) {
+                        auto lCh = mu::engraving::MidiRecorder::analyzeAndQuantize(lowerNotes, 120, measureTicks, false, voiceMode, false, false);
+                        mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lCh, false, true, false);
+                    }
+                } else {
+                    const bool isDrum = (recStaffObj && recStaffObj->isDrumStaff(Fraction::fromTicks(m_recordingStartTick)));
+                    auto rawCh = mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, 120, measureTicks, false, voiceMode, isDrum, false);
+                    mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, rawCh, isDrum, true, false);
+                }
+                sc->endCmd();
+
+                QString liveMsczPath = dirPath + "/" + baseName + "_LivePerformance.mscz";
+                QFile outMscz(liveMsczPath);
+                if (outMscz.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    globalContext()->currentProject()->writeToDevice(&outMscz);
+                    outMscz.close();
+                }
+
+                // Undo temporary raw write so the open Publication score stays clean
+                mu::engraving::EditData ed;
+                sc->undoStack()->undo(&ed);
+            }
+        }
+
         sc->startCmd(TranslatableString("undoableAction", "Record MIDI in real time"));
 
         if (isGrandStaff && recPart && splitPitch >= 0) {
@@ -982,13 +1065,13 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
                 mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets, voiceMode, isDrumStaff, deSwing);
             mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords, isDrumStaff, preserveVelocity, generateDynamics);
         }
-        size_t measuresBefore = sc->nmeasures();
         int maxRecordedEndTick = m_recordingStartTick + measureTicks;
         for (const auto& rn : compensatedNotes) {
             maxRecordedEndTick = std::max(maxRecordedEndTick, rn.startTick + rn.durationTicks);
         }
 
         sc->endCmd();
+
         if (sc->nmeasures() > measuresBefore) {
             sc->setLayoutAll();
         } else {

@@ -25,6 +25,10 @@
  */
 
 #include "midirecorder.h"
+#include <fstream>
+#include <cstdint>
+#include "dom/part.h"
+#include "dom/staff.h"
 #include "dom/dynamic.h"
 #include "dom/articulation.h"
 
@@ -773,8 +777,8 @@ void MidiRecorder::writeToScore(
                 // and aligns naturally with the bar start offset (rel)
                 int beatDenom = curM->timesig().denominator();
                 std::vector<int> candidates = (beatDenom >= 8)
-                    ? std::vector<int>{ 240, 120, 60 }
-                    : std::vector<int>{ 1920, 960, 480, 240, 120, 60 };
+                    ? std::vector<int>{ 240, 120, 60, 30 }
+                    : std::vector<int>{ 1920, 960, 480, 240, 120, 60, 30 };
                 int step = 0;
                 for (int c : candidates) {
                     if (c <= rem && (rel % c == 0)) {
@@ -791,7 +795,7 @@ void MidiRecorder::writeToScore(
                     }
                 }
                 if (step <= 0) {
-                    step = rem;
+                    break;
                 }
                 for (Segment* s = curM->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
                     int sTick = s->tick().ticks();
@@ -826,6 +830,38 @@ void MidiRecorder::writeToScore(
         int curEnd = lastM->endTick().ticks();
         int mLen = lastM->ticks().ticks() > 0 ? lastM->ticks().ticks() : 1920;
         if (maxRequiredTick > curEnd) score->appendMeasures((maxRequiredTick - curEnd + mLen - 1) / mLen);
+    }
+
+    // Clear any existing chords/tuplets in the punched-in tick range on this staff before writing
+    int clearEndTick = recordingStartTick;
+    for (const auto& ch : chords) clearEndTick = std::max(clearEndTick, ch.endTick());
+    if (Measure* mStartClr = score->tick2measure(Fraction::fromTicks(recordingStartTick))) {
+        Measure* mEndClr = score->tick2measure(Fraction::fromTicks(std::max(recordingStartTick, clearEndTick - 1)));
+        for (Measure* m = mStartClr; m; m = m->nextMeasure()) {
+            for (int vIdx = 0; vIdx < static_cast<int>(VOICES); ++vIdx) {
+                track_idx_t trk = staffIdx * VOICES + vIdx;
+                std::vector<EngravingItem*> toRemove;
+                for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                    int st = s->tick().ticks();
+                    if (st >= recordingStartTick && st < clearEndTick) {
+                        if (EngravingItem* el = s->element(trk)) {
+                            if (el->isChordRest() && toChordRest(el)->tuplet()) {
+                                Tuplet* tup = toChordRest(el)->tuplet();
+                                if (std::find(toRemove.begin(), toRemove.end(), tup) == toRemove.end()) {
+                                    toRemove.push_back(tup);
+                                }
+                            } else if (el->isChord()) {
+                                toRemove.push_back(el);
+                            }
+                        }
+                    }
+                }
+                for (EngravingItem* rem : toRemove) {
+                    score->undoRemoveElement(rem);
+                }
+            }
+            if (m == mEndClr) break;
+        }
     }
 
     for (int v = 0; v < static_cast<int>(VOICES); ++v) {
@@ -1161,4 +1197,241 @@ void MidiRecorder::writeToScore(
     }
 
 }
+namespace {
+struct SmfEvent { int absTick = 0; std::vector<uint8_t> bytes; };
+void writeBe32(std::vector<uint8_t>& out, uint32_t v) { out.push_back((v >> 24) & 0xFF); out.push_back((v >> 16) & 0xFF); out.push_back((v >> 8) & 0xFF); out.push_back(v & 0xFF); }
+void writeBe16(std::vector<uint8_t>& out, uint16_t v) { out.push_back((v >> 8) & 0xFF); out.push_back(v & 0xFF); }
+void writeVlq(std::vector<uint8_t>& out, uint32_t v) { uint8_t b[5]; int n = 0; b[n++] = v & 0x7F; while ((v >>= 7) > 0) b[n++] = (v & 0x7F) | 0x80; while (n > 0) out.push_back(b[--n]); }
+uint32_t readBe32(const uint8_t* p) { return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | uint32_t(p[3]); }
+uint16_t readBe16(const uint8_t* p) { return (uint16_t(p[0]) << 8) | uint16_t(p[1]); }
+uint32_t readVlq(const std::vector<uint8_t>& d, size_t& pos) { uint32_t val = 0; while (pos < d.size()) { uint8_t b = d[pos++]; val = (val << 7) | (b & 0x7F); if ((b & 0x80) == 0) break; } return val; }
+
+std::vector<SmfEvent> parseTrackEvents(const std::vector<uint8_t>& trk) {
+    std::vector<SmfEvent> evs; size_t pos = 0; int absTick = 0; uint8_t run = 0;
+    while (pos < trk.size()) {
+        absTick += static_cast<int>(readVlq(trk, pos));
+        if (pos >= trk.size()) break;
+        uint8_t st = trk[pos];
+        if (st < 0x80) st = run; else { pos++; if (st < 0xF0) run = st; }
+        if (st == 0xFF) {
+            if (pos >= trk.size()) break;
+            uint8_t mt = trk[pos++]; uint32_t len = readVlq(trk, pos);
+            if (mt == 0x2F) break;
+            std::vector<uint8_t> b = { 0xFF, mt }; writeVlq(b, len);
+            for (uint32_t i = 0; i < len && pos < trk.size(); ++i) b.push_back(trk[pos++]);
+            evs.push_back({ absTick, std::move(b) });
+        } else if (st == 0xF0 || st == 0xF7) { pos += std::min<size_t>(readVlq(trk, pos), trk.size() - pos); }
+        else { int dl = ((st & 0xF0) == 0xC0 || (st & 0xF0) == 0xD0) ? 1 : 2; std::vector<uint8_t> b = { st }; for (int i = 0; i < dl && pos < trk.size(); ++i) b.push_back(trk[pos++]); evs.push_back({ absTick, std::move(b) }); }
+    }
+    return evs;
+}
+
+std::vector<uint8_t> serializeTrack(std::vector<SmfEvent> evs) {
+    std::sort(evs.begin(), evs.end(), [](const SmfEvent& a, const SmfEvent& b) {
+        if (a.absTick != b.absTick) return a.absTick < b.absTick;
+        bool am = !a.bytes.empty() && a.bytes[0] == 0xFF, bm = !b.bytes.empty() && b.bytes[0] == 0xFF;
+        if (am != bm) return am;
+        bool ao = !a.bytes.empty() && ((a.bytes[0] & 0xF0) == 0x80 || ((a.bytes[0] & 0xF0) == 0x90 && a.bytes.size() >= 3 && a.bytes[2] == 0));
+        bool bo = !b.bytes.empty() && ((b.bytes[0] & 0xF0) == 0x80 || ((b.bytes[0] & 0xF0) == 0x90 && b.bytes.size() >= 3 && b.bytes[2] == 0));
+        return ao && !bo;
+    });
+    std::vector<uint8_t> body; int last = 0;
+    for (const auto& ev : evs) { writeVlq(body, static_cast<uint32_t>(std::max(0, ev.absTick - last))); body.insert(body.end(), ev.bytes.begin(), ev.bytes.end()); last = std::max(last, ev.absTick); }
+    writeVlq(body, 0); body.push_back(0xFF); body.push_back(0x2F); body.push_back(0x00);
+    std::vector<uint8_t> chunk = { 'M', 'T', 'r', 'k' }; writeBe32(chunk, static_cast<uint32_t>(body.size())); chunk.insert(chunk.end(), body.begin(), body.end());
+    return chunk;
+}
+} // namespace
+bool MidiRecorder::syncLivePerformanceMidi(
+    const std::string& midiFilePath, Score* score, staff_idx_t staffIdx,
+    int recStartTick, int recEndTick, const std::vector<RecordedNote>& rawUnquantizedNotes)
+{
+    if (!score || midiFilePath.empty()) return false;
+    std::vector<std::vector<SmfEvent>> tracks;
+    std::ifstream in(midiFilePath, std::ios::binary);
+    if (in.is_open()) {
+        std::vector<uint8_t> fb((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        in.close();
+        if (fb.size() >= 14 && fb[0] == 'M' && fb[1] == 'T' && fb[2] == 'h' && fb[3] == 'd') {
+            uint16_t nEx = readBe16(&fb[10]); size_t pos = 14;
+            for (uint16_t t = 0; t < nEx && pos + 8 <= fb.size(); ++t) {
+                if (fb[pos] != 'M' || fb[pos+1] != 'T' || fb[pos+2] != 'r' || fb[pos+3] != 'k') break;
+                uint32_t tl = readBe32(&fb[pos + 4]); pos += 8;
+                if (pos + tl > fb.size()) break;
+                tracks.push_back(parseTrackEvents(std::vector<uint8_t>(fb.begin() + pos, fb.begin() + pos + tl)));
+                pos += tl;
+            }
+        }
+    }
+    if (tracks.empty()) tracks.resize(1);
+    tracks[0].clear();
+    {
+        double bps = score->tempo(Fraction(0, 1)).val;
+        uint32_t mpqn = static_cast<uint32_t>(std::round(1000000.0 / std::max(0.1, bps)));
+        tracks[0].push_back({ 0, { 0xFF, 0x51, 0x03, uint8_t((mpqn >> 16) & 0xFF), uint8_t((mpqn >> 8) & 0xFF), uint8_t(mpqn & 0xFF) } });
+        int tsNum = 4, tsDenLog = 2;
+        if (Measure* m0 = score->firstMeasure()) {
+            tsNum = m0->timesig().numerator();
+            int den = std::max(1, m0->timesig().denominator());
+            tsDenLog = static_cast<int>(std::round(std::log2(den)));
+        }
+        tracks[0].push_back({ 0, { 0xFF, 0x58, 0x04, uint8_t(tsNum), uint8_t(tsDenLog), 0x18, 0x08 } });
+        int keyFifths = 0;
+        if (Staff* st0 = score->staff(0)) keyFifths = static_cast<int>(st0->key(Fraction(0, 1)));
+        tracks[0].push_back({ 0, { 0xFF, 0x59, 0x02, static_cast<uint8_t>(int8_t(keyFifths)), 0x00 } });
+    }
+
+    auto extractTrackName = [](const std::vector<SmfEvent>& trk) -> std::string {
+        for (const auto& ev : trk) {
+            if (ev.bytes.size() >= 3 && ev.bytes[0] == 0xFF && ev.bytes[1] == 0x03) {
+                size_t pos = 2;
+                uint32_t len = readVlq(ev.bytes, pos);
+                if (pos + len <= ev.bytes.size()) return std::string(reinterpret_cast<const char*>(&ev.bytes[pos]), len);
+            }
+        }
+        return {};
+    };
+
+    Staff* tStaff = score->staff(staffIdx);
+    Part* tPart = tStaff ? tStaff->part() : nullptr;
+    std::string targetName = tPart ? tPart->partName().toStdString() : ("Staff " + std::to_string(staffIdx + 1));
+    if (tPart && tPart->nstaves() >= 2) {
+        staff_idx_t relSt = staffIdx - engraving::track2staff(tPart->startTrack());
+        targetName += (relSt == 0) ? " (RH)" : " (LH)";
+    }
+
+    size_t targetTi = tracks.size();
+    bool usedChannels[16] = { false };
+    usedChannels[9] = true; // reserve GM percussion channel 10 (index 9)
+    for (size_t i = 1; i < tracks.size(); ++i) {
+        for (const auto& ev : tracks[i]) {
+            if (!ev.bytes.empty() && ((ev.bytes[0] & 0xF0) == 0x90 || (ev.bytes[0] & 0xF0) == 0xC0)) {
+                usedChannels[ev.bytes[0] & 0x0F] = true;
+                break;
+            }
+        }
+        if (extractTrackName(tracks[i]) == targetName) {
+            targetTi = i;
+        }
+    }
+
+    uint8_t tCh = 0;
+    if (tStaff && tStaff->isDrumStaff(Fraction(0, 1))) {
+        tCh = 9;
+    } else if (targetTi < tracks.size()) {
+        for (const auto& ev : tracks[targetTi]) {
+            if (!ev.bytes.empty() && ((ev.bytes[0] & 0xF0) == 0x90 || (ev.bytes[0] & 0xF0) == 0xC0)) {
+                tCh = ev.bytes[0] & 0x0F;
+                break;
+            }
+        }
+    } else {
+        for (uint8_t c = 0; c < 16; ++c) {
+            if (!usedChannels[c]) { tCh = c; break; }
+        }
+    }
+
+    if (targetTi == tracks.size()) {
+        tracks.emplace_back();
+        std::vector<uint8_t> ne = { 0xFF, 0x03 };
+        writeVlq(ne, static_cast<uint32_t>(targetName.size()));
+        ne.insert(ne.end(), targetName.begin(), targetName.end());
+        tracks[targetTi].push_back({ 0, std::move(ne) });
+        int prog = tPart ? std::clamp(tPart->midiProgram(), 0, 127) : 0;
+        tracks[targetTi].push_back({ 0, { uint8_t(0xC0 | tCh), uint8_t(prog) } });
+    }
+
+    std::vector<SmfEvent> kept;
+    bool activeBefore[128] = { false };
+    for (const auto& ev : tracks[targetTi]) {
+        bool isOff = !ev.bytes.empty() && ((ev.bytes[0] & 0xF0) == 0x80 || ((ev.bytes[0] & 0xF0) == 0x90 && ev.bytes.size() >= 3 && ev.bytes[2] == 0));
+        bool isOn = !ev.bytes.empty() && ((ev.bytes[0] & 0xF0) == 0x90 && ev.bytes.size() >= 3 && ev.bytes[2] > 0);
+        if (ev.absTick < recStartTick) {
+            if (isOn) activeBefore[ev.bytes[1] & 0x7F] = true;
+            if (isOff) activeBefore[ev.bytes[1] & 0x7F] = false;
+            kept.push_back(ev);
+        } else if (ev.absTick > recEndTick || (!isOn && !isOff)) {
+            kept.push_back(ev);
+        }
+    }
+    for (int p = 0; p < 128; ++p) {
+        if (activeBefore[p]) kept.push_back({ recStartTick, { uint8_t(0x80 | tCh), uint8_t(p), 0 } });
+    }
+    for (const auto& rn : rawUnquantizedNotes) {
+        int sT = std::max(0, rn.startTick), eT = std::max(sT + 1, rn.startTick + rn.durationTicks);
+        kept.push_back({ sT, { uint8_t(0x90 | tCh), uint8_t(std::clamp(rn.pitch, 0, 127)), uint8_t(std::clamp(rn.velocity, 1, 127)) } });
+        kept.push_back({ eT, { uint8_t(0x80 | tCh), uint8_t(std::clamp(rn.pitch, 0, 127)), 0 } });
+    }
+    tracks[targetTi] = std::move(kept);
+
+    // Refresh TimeSig and written KeySig meta-events on every track matching a score staff
+    int curTsNum = 4, curTsDenLog = 2;
+    if (Measure* m0 = score->firstMeasure()) {
+        curTsNum = m0->timesig().numerator();
+        int den = std::max(1, m0->timesig().denominator());
+        curTsDenLog = static_cast<int>(std::round(std::log2(den)));
+    }
+    for (size_t sIdx = 0; sIdx < score->nstaves(); ++sIdx) {
+        Staff* sObj = score->staff(sIdx);
+        Part* pObj = sObj ? sObj->part() : nullptr;
+        std::string nm = pObj ? pObj->partName().toStdString() : ("Staff " + std::to_string(sIdx + 1));
+        if (pObj && pObj->nstaves() >= 2) {
+            staff_idx_t relSt = sIdx - engraving::track2staff(pObj->startTrack());
+            nm += (relSt == 0) ? " (RH)" : " (LH)";
+        }
+        for (size_t ti = 1; ti < tracks.size(); ++ti) {
+            if (extractTrackName(tracks[ti]) == nm) {
+                std::vector<SmfEvent> cleaned;
+                for (const auto& ev : tracks[ti]) {
+                    bool isTsOrKey = (ev.bytes.size() >= 2 && ev.bytes[0] == 0xFF && (ev.bytes[1] == 0x58 || ev.bytes[1] == 0x59));
+                    if (!isTsOrKey) cleaned.push_back(ev);
+                }
+                int wKey = sObj ? static_cast<int>(sObj->key(Fraction(0, 1))) : 0;
+                cleaned.push_back({ 0, { 0xFF, 0x58, 0x04, uint8_t(curTsNum), uint8_t(curTsDenLog), 0x18, 0x08 } });
+                cleaned.push_back({ 0, { 0xFF, 0x59, 0x02, static_cast<uint8_t>(int8_t(wKey)), 0x00 } });
+                tracks[ti] = std::move(cleaned);
+                break;
+            }
+        }
+    }
+
+    // Order tracks[1..N] to match the top-to-bottom staff order in the score
+    std::vector<std::string> scoreOrderNames;
+    for (size_t sIdx = 0; sIdx < score->nstaves(); ++sIdx) {
+        Staff* sObj = score->staff(sIdx);
+        Part* pObj = sObj ? sObj->part() : nullptr;
+        std::string nm = pObj ? pObj->partName().toStdString() : ("Staff " + std::to_string(sIdx + 1));
+        if (pObj && pObj->nstaves() >= 2) {
+            staff_idx_t relSt = sIdx - engraving::track2staff(pObj->startTrack());
+            nm += (relSt == 0) ? " (RH)" : " (LH)";
+        }
+        scoreOrderNames.push_back(nm);
+    }
+    if (tracks.size() > 2) {
+        std::sort(tracks.begin() + 1, tracks.end(), [&](const std::vector<SmfEvent>& a, const std::vector<SmfEvent>& b) {
+            std::string na = extractTrackName(a), nb = extractTrackName(b);
+            auto ia = std::find(scoreOrderNames.begin(), scoreOrderNames.end(), na);
+            auto ib = std::find(scoreOrderNames.begin(), scoreOrderNames.end(), nb);
+            size_t pa = (ia != scoreOrderNames.end()) ? std::distance(scoreOrderNames.begin(), ia) : 9999;
+            size_t pb = (ib != scoreOrderNames.end()) ? std::distance(scoreOrderNames.begin(), ib) : 9999;
+            return pa < pb;
+        });
+    }
+
+    std::vector<uint8_t> outB = { 'M', 'T', 'h', 'd' };
+    writeBe32(outB, 6);
+    writeBe16(outB, 1);
+    writeBe16(outB, uint16_t(tracks.size()));
+    writeBe16(outB, uint16_t(Constants::DIVISION));
+    for (const auto& trk : tracks) {
+        auto ser = serializeTrack(trk);
+        outB.insert(outB.end(), ser.begin(), ser.end());
+    }
+    std::ofstream out(midiFilePath, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) return false;
+    out.write(reinterpret_cast<const char*>(outB.data()), outB.size());
+    return out.good();
+}
 } // namespace mu::engraving
+
+

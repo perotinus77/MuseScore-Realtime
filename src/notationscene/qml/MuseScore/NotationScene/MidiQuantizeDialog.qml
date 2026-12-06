@@ -26,6 +26,7 @@ StyledDialogView {
     property bool deSwing: false
     property bool preserveVelocity: false
     property bool generateDynamics: false
+    property bool syncLiveMidi: false
     property int latencyMs: 20
     property int bufSize: 0
     property int smpRate: 0
@@ -156,6 +157,13 @@ StyledDialogView {
             navigation.panel: navPanel; navigation.row: 6
             onClicked: { root.generateDynamics = !root.generateDynamics }
         }
+        CheckBox {
+            Layout.fillWidth: true
+            checked: root.syncLiveMidi
+            text: qsTrc("notation", "Sync LivePerformance (.mscz for Muse Sounds + .mid for DAW)")
+            navigation.panel: navPanel; navigation.row: 7
+            onClicked: { root.syncLiveMidi = !root.syncLiveMidi }
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -182,7 +190,7 @@ StyledDialogView {
                 measureUnitsSymbol: qsTrc("global", "ms")
                 navigation.name: "LatencyControl"
                 navigation.panel: navPanel
-                navigation.row: 9
+                navigation.row: 10
                 navigation.accessible.name: latencyLabel.text + " " + currentValue + " ms"
                 onValueEdited: function(newValue) { root.latencyMs = newValue }
             }
@@ -207,7 +215,7 @@ StyledDialogView {
                 currentIndex: root.splitIndex
                 navigation.name: "SplitDropdown"
                 navigation.panel: navPanel
-                navigation.row: 7
+                navigation.row: 8
                 navigation.accessible.name: splitLabel.text + " " + currentText
                 onActivated: function(index) {
                     root.splitIndex = index
@@ -234,7 +242,7 @@ StyledDialogView {
                 currentIndex: root.voiceModeIndex
                 navigation.name: "VoiceModeDropdown"
                 navigation.panel: navPanel
-                navigation.row: 8
+                navigation.row: 9
                 navigation.accessible.name: voiceLabel.text + " " + currentText
                 onActivated: function(index) {
                     root.voiceModeIndex = index
@@ -269,6 +277,7 @@ StyledDialogView {
                         deSwing: root.deSwing,
                         preserveVelocity: root.preserveVelocity,
                         generateDynamics: root.generateDynamics,
+                        syncLiveMidi: root.syncLiveMidi,
                         latencyMs: root.latencyMs,
                         splitIndex: root.splitIndex,
                         splitPitch: root.showSplitOption ? root.splitOptions[root.splitIndex].value : -1,

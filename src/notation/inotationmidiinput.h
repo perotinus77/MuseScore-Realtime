@@ -50,6 +50,7 @@ public:
         bool deSwing = false;
         bool preserveVelocity = false;
         bool generateDynamics = false;
+        bool syncLiveMidi = false;
         int latencyMs = 20;
         int bufSize = 0;
         int smpRate = 0;

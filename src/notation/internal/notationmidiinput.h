@@ -36,6 +36,7 @@
 #include "playback/iplaybackcontroller.h"
 #include "inotationconfiguration.h"
 #include "actions/iactionsdispatcher.h"
+#include "context/iglobalcontext.h"
 
 #include "../inotationmidiinput.h"
 #include "igetscore.h"
@@ -52,6 +53,7 @@ class NotationMidiInput : public INotationMidiInput, public muse::Contextable, p
     muse::GlobalInject<INotationConfiguration> configuration;
     muse::ContextInject<playback::IPlaybackController> playbackController = { this };
     muse::ContextInject<muse::actions::IActionsDispatcher> dispatcher = { this };
+    muse::ContextInject<context::IGlobalContext> globalContext = { this };
 
 public:
     NotationMidiInput(IGetScore* getScore, INotationInteractionPtr notationInteraction, INotationUndoStackPtr undoStack,

@@ -23,6 +23,7 @@
 #pragma once
 
 #include <vector>
+#include <string>
 #include <algorithm>
 
 #include "engraving/types/fraction.h"
@@ -80,6 +81,14 @@ public:
         bool isDrumStaff = false,
         bool preserveVelocity = false,
         bool generateDynamics = false);
+
+    static bool syncLivePerformanceMidi(
+        const std::string& midiFilePath,
+        Score* score,
+        staff_idx_t staffIdx,
+        int recStartTick,
+        int recEndTick,
+        const std::vector<RecordedNote>& rawUnquantizedNotes);
 };
 
 } // namespace mu::engraving
