@@ -63,9 +63,17 @@ IF %DO_SIGN% == ON (
         SET DO_SIGN=OFF
         ECHO "warning: not set SIGN_KEY"
     )
+    IF %SIGN_KEY% == "''" ( 
+        SET DO_SIGN=OFF
+        ECHO "warning: empty SIGN_KEY"
+    )
     IF %SIGN_SECRET% == "" ( 
         SET DO_SIGN=OFF
         ECHO "warning: not set SIGN_SECRET"
+    )
+    IF %SIGN_SECRET% == "''" ( 
+        SET DO_SIGN=OFF
+        ECHO "warning: empty SIGN_SECRET"
     )
 )
 
