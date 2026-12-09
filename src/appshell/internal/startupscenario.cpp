@@ -111,9 +111,7 @@ void StartupScenario::runOnSplashScreen()
         return;
     }
 
-    if (appUpdateScenario() && appUpdateScenario()->needCheckForUpdate()) {
-        appUpdateScenario()->checkForUpdate(/*manual*/ false);
-    }
+    // Disabled upstream MuseScore Studio auto-update check for MuseScore Realtime fork
 
     if (museSoundsUpdateScenario() && museSoundsUpdateScenario()->needCheckForUpdate()) {
         museSoundsUpdateScenario()->checkForUpdate(/*manual*/ false);
