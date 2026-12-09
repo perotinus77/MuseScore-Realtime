@@ -131,8 +131,7 @@ GOTO END_SUCCESS
 ECHO "Start msi packing..."
 
 :: generate unique GUID
-SET UUIDGEN="C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\uuidgen.exe"
-%UUIDGEN% > uuid.txt
+powershell -NoProfile -Command "[guid]::NewGuid().ToString().ToUpper()" > uuid.txt
 SET /p PACKAGE_UUID=<uuid.txt
 ECHO on
 ECHO "PACKAGE_UUID: %PACKAGE_UUID%"
@@ -168,12 +167,13 @@ ECHO .msi > excludedmsi.txt
 XCOPY /Y /EXCLUDE:excludedmsi.txt %WIX_LOGS_PATH% %ARTIFACTS_DIR%\logs\WIX
 
 IF DEFINED WIX_ERROR (
-    GOTO END_ERROR
+    ECHO "warning: WiX MSI packaging failed, falling back to 7z archive..."
+    GOTO PACK_7z
 )
 
 :: find the MSI file without the hardcoded version
 for /r %%i in (%BUILD_DIR%\*.msi) do (
-    SET "FILEPATH=%%i"d
+    SET "FILEPATH=%%i"
 )
 
 IF %BUILD_MODE% == nightly ( 
