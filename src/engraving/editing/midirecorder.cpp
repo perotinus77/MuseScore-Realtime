@@ -638,8 +638,11 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
             // - Hits on quarter-note beats (startTick % 480 == 0): 480 if gap>=480, 240 if gap>=240, else 120
             // - Hits on eighth-note beats (startTick % 240 == 0): 240 if gap>=240, else 120
             // - Off-beat 16th hits (startTick % 240 != 0): always 120 so they resolve cleanly to the next eighth-note boundary
-            if (mergedDrums[k].startTick % 480 == 0) {
-                if (gapToNext >= 480) mergedDrums[k].durationTicks = 480;
+            if (mergedDrums[k].startTick % 160 == 0 && mergedDrums[k].startTick % 480 != 0) {
+                mergedDrums[k].durationTicks = (gapToNext >= 320 && (mergedDrums[k].startTick % 480 == 160)) ? 320 : 160;
+            } else if (mergedDrums[k].startTick % 480 == 0) {
+                if (gapToNext == 160 || gapToNext == 320) mergedDrums[k].durationTicks = gapToNext;
+                else if (gapToNext >= 480) mergedDrums[k].durationTicks = 480;
                 else if (gapToNext >= 240) mergedDrums[k].durationTicks = 240;
                 else mergedDrums[k].durationTicks = 120;
             } else if (mergedDrums[k].startTick % 240 == 0) {
@@ -718,6 +721,64 @@ void MidiRecorder::writeToScore(
         }
     }
 
+    // Clear existing ChordRest (and Dynamic) elements across all voices of staffIdx
+    // from recordingStartTick through the full end of the last touched measure,
+    // unless recording strictly into an overdub voice (Voice 2/3 only).
+    int maxChordEnd = recordingStartTick;
+    for (const auto& ch : chords) {
+        maxChordEnd = std::max(maxChordEnd, ch.endTick());
+    }
+    Measure* lastTouchedM = score->tick2measure(Fraction::fromTicks(std::max(recordingStartTick, maxChordEnd - 1)));
+    int clearEndTick = lastTouchedM ? lastTouchedM->endTick().ticks() : maxChordEnd;
+
+    std::vector<int> voicesToClear;
+    if (!voiceChords[0].empty()) {
+        for (int v = 0; v < static_cast<int>(VOICES); ++v) {
+            voicesToClear.push_back(v);
+        }
+    } else {
+        for (int v = 1; v < static_cast<int>(VOICES); ++v) {
+            if (!voiceChords[v].empty()) {
+                voicesToClear.push_back(v);
+            }
+        }
+    }
+
+    std::vector<EngravingItem*> itemsToRemove;
+    for (Measure* m = score->tick2measure(Fraction::fromTicks(recordingStartTick)); m && m->tick().ticks() < clearEndTick; m = m->nextMeasure()) {
+        for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+            int sTick = s->tick().ticks();
+            if (sTick < recordingStartTick || sTick >= clearEndTick) {
+                continue;
+            }
+            for (int v : voicesToClear) {
+                track_idx_t trk = staffIdx * VOICES + v;
+                if (EngravingItem* el = s->element(trk)) {
+                    itemsToRemove.push_back(el);
+                }
+            }
+            if (!voiceChords[0].empty()) {
+                for (EngravingItem* ann : s->annotations()) {
+                    if (ann && ann->isDynamic() && ann->staffIdx() == staffIdx) {
+                        itemsToRemove.push_back(ann);
+                    }
+                }
+            }
+        }
+    }
+    for (EngravingItem* el : itemsToRemove) {
+        if (el) {
+            score->undoRemoveElement(el);
+        }
+    }
+    if (!voiceChords[0].empty()) {
+        track_idx_t trk0 = staffIdx * VOICES;
+        for (Measure* m = score->tick2measure(Fraction::fromTicks(recordingStartTick)); m && m->tick().ticks() < clearEndTick; m = m->nextMeasure()) {
+            int mStart = std::max(recordingStartTick, m->tick().ticks());
+            score->setRest(Fraction::fromTicks(mStart), trk0, Fraction::fromTicks(m->endTick().ticks() - mStart), false, nullptr);
+        }
+    }
+
     auto fillGapWithRests = [&](track_idx_t trk, int fromTick, int toTick) {
         int cur = fromTick;
         while (cur < toTick) {
@@ -773,8 +834,11 @@ void MidiRecorder::writeToScore(
                 // and aligns naturally with the bar start offset (rel)
                 int beatDenom = curM->timesig().denominator();
                 std::vector<int> candidates = (beatDenom >= 8)
-                    ? std::vector<int>{ 240, 120, 60 }
-                    : std::vector<int>{ 1920, 960, 480, 240, 120, 60 };
+                    ? std::vector<int>{ 240, 160, 120, 60 }
+                    : std::vector<int>{ 1920, 960, 480, 240, 160, 120, 60 };
+                if ((rel % 480 != 0 && rel % 160 == 0) || (rem % 480 != 0 && rem % 160 == 0)) {
+                    candidates = { 160 };
+                }
                 int step = 0;
                 for (int c : candidates) {
                     if (c <= rem && (rel % c == 0)) {
@@ -884,7 +948,7 @@ void MidiRecorder::writeToScore(
                     break;
                 }
             }
-            bool isTripletBeat = hasTripletOffset && (endGroup > idx);
+            bool isTripletBeat = hasTripletOffset;
 
             if (!isTripletBeat && ch.startTick > currentTick) {
                 fillGapWithRests(track, currentTick, ch.startTick);

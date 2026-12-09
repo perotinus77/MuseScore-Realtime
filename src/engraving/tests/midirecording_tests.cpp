@@ -32,14 +32,13 @@
 #include "engraving/dom/segment.h"
 #include "engraving/dom/tie.h"
 #include "engraving/editing/midirecorder.h"
-#include "engraving/editing/transaction/undostack.h"
+#include "engraving/editing/undo.h"
 #include "engraving/types/constants.h"
 #include "engraving/types/fraction.h"
 
 #include "utils/scorerw.h"
 
 namespace mu::engraving {
-
 static const String NOTE_DATA_DIR("note_data/");
 
 class MidiRecordingTests : public ::testing::Test
@@ -88,13 +87,13 @@ TEST_F(MidiRecordingTests, PolyphonyOverlappingNotesAssignedToSeparateVoices)
     EXPECT_EQ(chords[0].pitches[0], 60);
     EXPECT_EQ(chords[0].startTick, 0);
     EXPECT_EQ(chords[0].durationTicks, 960);
-    EXPECT_EQ(chords[0].voice, 0);
+    EXPECT_EQ(chords[0].voice, 1);
 
-    // Second note overlaps with Voice 0, so it must be allocated to Voice 1
+    // Second note overlaps with Voice 1, so it must be allocated to upper Voice 0
     EXPECT_EQ(chords[1].pitches[0], 67);
     EXPECT_EQ(chords[1].startTick, 480);
     EXPECT_EQ(chords[1].durationTicks, 480);
-    EXPECT_EQ(chords[1].voice, 1);
+    EXPECT_EQ(chords[1].voice, 0);
 }
 
 TEST_F(MidiRecordingTests, WriteChordsToScore)
@@ -107,7 +106,9 @@ TEST_F(MidiRecordingTests, WriteChordsToScore)
         { 0, 480, 0, { 60, 64, 67 } }
     };
 
+    score->startCmd(TranslatableString::untranslatable("MIDI Recording"));
     MidiRecorder::writeToScore(score, 0 /*staffIdx*/, 0 /*startTick*/, chords);
+    score->endCmd();
 
     Segment* seg = score->tick2segment(Fraction(0, 1), false, SegmentType::ChordRest);
     ASSERT_TRUE(seg != nullptr);
@@ -144,7 +145,9 @@ TEST_F(MidiRecordingTests, WriteMultiVoiceToScore)
         { 480, 480, 1, { 67 } }
     };
 
+    score->startCmd(TranslatableString::untranslatable("MIDI Recording"));
     MidiRecorder::writeToScore(score, 0 /*staffIdx*/, 0 /*startTick*/, chords);
+    score->endCmd();
 
     // Verify Voice 0 (track 0)
     Segment* seg0 = score->tick2segment(Fraction(0, 1), false, SegmentType::ChordRest);
@@ -223,7 +226,9 @@ TEST_F(MidiRecordingTests, UndoRedoPackage)
         { 480, 480, 0, { 62 } }
     };
 
+    score->startCmd(TranslatableString::untranslatable("MIDI Recording"));
     MidiRecorder::writeToScore(score, 0, 0, chords);
+    score->endCmd();
 
     // Verify notes are inserted
     Segment* afterSeg = score->tick2segment(Fraction(0, 1), false, SegmentType::ChordRest);

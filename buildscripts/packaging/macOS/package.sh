@@ -97,7 +97,16 @@ if $DO_SIGN; then
         rm -f "$APP_ZIP"
     fi
 else
-    echo "Skipping code signing"
+    echo "Ad-hoc code signing for Apple Silicon"
+    codesign --force --deep \
+        --entitlements "src/macos_integration/entitlements.plist" \
+        -s - \
+        "${APP_PATH}/Contents/PlugIns/MuseScoreQuickLookPreviewExtension.appex" || true
+
+    codesign --force --deep \
+        --entitlements "buildscripts/packaging/macOS/entitlements.plist" \
+        -s - \
+        "${APP_PATH}"
 fi
 
 ################################################################
