@@ -77,7 +77,7 @@ cmake --build build --target mscore -j\$(nproc)
 
 ## 📄 License
 
-Licensed under the **GNU General Public License v3.0 (GPL-3.0)**, following upstream [MuseScore](https://github.com).
+Licensed under the **GNU General Public License v3.0 (GPL-3.0)**, following upstream [MuseScore](https://github.com/musescore/MuseScore).
 
 ## 🔐 Code Signing Policy
 
