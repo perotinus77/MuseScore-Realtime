@@ -1,4 +1,3 @@
-<img width="1920" height="1080" alt="Musescore-Realtime-2026-12-10 07-35-32" src="https://github.com/user-attachments/assets/9fa4cf2f-ba6f-4101-b7c5-e1596d376944" />
 
 # MuseScore Realtime 4.7 — Real-Time MIDI Recording Fork
 
@@ -6,6 +5,8 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
 
 🔗 **Download pre-built binaries (Linux AppImage, Windows `.exe`, macOS `.dmg`):**  
 👉 [Latest Releases (`v4.7.8-realtime-stable`)](https://github.com)
+
+<img width="1920" height="1080" alt="Musescore-Realtime-2026-12-10 07-35-32" src="https://github.com/user-attachments/assets/9fa4cf2f-ba6f-4101-b7c5-e1596d376944" />
 
 ---
 
