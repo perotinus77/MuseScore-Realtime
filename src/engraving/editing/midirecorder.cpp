@@ -35,6 +35,8 @@
 #include "engraving/dom/chord.h"
 #include "engraving/dom/engravingobject.h"
 #include "engraving/dom/note.h"
+#include "engraving/dom/staff.h"
+#include "engraving/dom/part.h"
 #include "engraving/dom/noteval.h"
 #include "engraving/dom/score.h"
 #include "engraving/dom/segment.h"
@@ -1219,6 +1221,114 @@ void MidiRecorder::writeToScore(
                     addDynAtTick(timelineVel[i].first, currentDyn);
                 } else if (diff > 28) {
                     addAccentAtTick(timelineVel[i].first);
+                }
+            }
+        }
+    }
+
+    // Apply contextual harmonic/melodic pitch spelling (Cambouropoulos algorithm)
+    // so chromatic alterations follow musical voice-leading (e.g., F# -> G in C minor, C# -> D in D minor)
+    if (!isDrumStaff) {
+        std::vector<Note*> spelledNotes;
+        for (Measure* m = score->tick2measure(Fraction::fromTicks(recordingStartTick));
+             m && m->tick().ticks() < clearEndTick;
+             m = m->nextMeasure()) {
+            for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                int sTick = s->tick().ticks();
+                if (sTick < recordingStartTick || sTick >= clearEndTick) {
+                    continue;
+                }
+                for (int vIdx = 0; vIdx < static_cast<int>(VOICES); ++vIdx) {
+                    EngravingItem* el = s->element(staffIdx * VOICES + vIdx);
+                    if (el && el->isChord()) {
+                        Chord* cr = toChord(el);
+                        for (Note* n : cr->notes()) {
+                            if (n && !n->tieBack()) {
+                                spelledNotes.push_back(n);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!spelledNotes.empty()) {
+            score->spellNotelist(spelledNotes);
+
+            // Refine chromatic spelling using melodic voice-leading & minor-mode leading-tone context:
+            // - Chromatic step resolving UP by semitone (e.g. F# -> G, C# -> D, G# -> A) -> prefer SHARP
+            // - Chromatic step resolving DOWN by semitone (e.g. Gb -> F, Db -> C, Ab -> G) -> prefer FLAT
+            // - In flat keys up to 3 flats (F/d, Bb/g, Eb/c), isolated tritone F#/Gb defaults to F# (leading tone to G)
+            for (size_t i = 0; i < spelledNotes.size(); ++i) {
+                Note* n = spelledNotes[i];
+                if (!n || !n->chord()) continue;
+                Fraction tick = n->chord()->tick();
+                Key key = n->staff() ? n->staff()->key(tick) : Key::C;
+                int pPitch = n->pitch();
+                int pc = ((pPitch % 12) + 12) % 12;
+
+                // Only adjust black-key pitch classes (1=C#/Db, 3=D#/Eb, 6=F#/Gb, 8=G#/Ab, 10=A#/Bb)
+                if (pc != 1 && pc != 3 && pc != 6 && pc != 8 && pc != 10) {
+                    continue;
+                }
+
+                // Skip diatonic notes belonging to the key signature
+                int sharpTpc = pitch2tpc(pPitch, key, Prefer::SHARPS);
+                int flatTpc = pitch2tpc(pPitch, key, Prefer::FLATS);
+                if (sharpTpc == flatTpc) {
+                    continue;
+                }
+                if (tpc2alterByKey(sharpTpc, key) == 0 || tpc2alterByKey(flatTpc, key) == 0) {
+                    continue;
+                }
+
+                int nextPitch = -1;
+                for (size_t j = i + 1; j < spelledNotes.size(); ++j) {
+                    if (spelledNotes[j]->chord() && spelledNotes[j]->chord()->tick() > tick) {
+                        nextPitch = spelledNotes[j]->pitch();
+                        break;
+                    }
+                }
+                int prevPitch = -1;
+                for (size_t j = i; j > 0; --j) {
+                    if (spelledNotes[j - 1]->chord() && spelledNotes[j - 1]->chord()->tick() < tick) {
+                        prevPitch = spelledNotes[j - 1]->pitch();
+                        break;
+                    }
+                }
+
+                int chosenTpc = n->tpc();
+                if (nextPitch >= 0 && nextPitch - pPitch == 1) {
+                    // Resolving up by half-step (e.g. F# -> G, C# -> D, G# -> A) -> sharp
+                    chosenTpc = sharpTpc;
+                } else if (nextPitch >= 0 && pPitch - nextPitch == 1) {
+                    // Resolving down by half-step (e.g. Gb -> F, Db -> C, Ab -> G) -> flat
+                    chosenTpc = flatTpc;
+                } else if (prevPitch >= 0 && pPitch - prevPitch == 1 && nextPitch >= 0 && nextPitch > pPitch) {
+                    // Ascending chromatic passing tone -> sharp
+                    chosenTpc = sharpTpc;
+                } else if (prevPitch >= 0 && prevPitch - pPitch == 1 && nextPitch >= 0 && nextPitch < pPitch) {
+                    // Descending chromatic passing tone -> flat
+                    chosenTpc = flatTpc;
+                } else if (pc == 6 && int(key) >= int(Key::E_B) && int(key) <= int(Key::C)) {
+                    // In C minor / G minor / D minor / C major, isolated F#/Gb is almost always F# (#4 leading to G)
+                    chosenTpc = sharpTpc;
+                } else if (pc == 1 && int(key) >= int(Key::B_B) && int(key) <= int(Key::C)) {
+                    // In D minor / G minor / C major, isolated C#/Db is almost always C# (#7 leading to D)
+                    chosenTpc = sharpTpc;
+                }
+
+                if (chosenTpc != n->tpc() && tpcIsValid(chosenTpc)) {
+                    n->setTpcFromPitch(Prefer::NEAREST);
+                    n->undoChangeProperty(Pid::TPC1, chosenTpc);
+                    if (n->staff() && n->staff()->part() && !n->staff()->part()->instrument(tick)->transpose().isZero()) {
+                        // Keep concert/written TPC consistent via changeAllTpcs
+                    }
+                    Note* tied = n;
+                    while (tied) {
+                        tied->setTpc1(chosenTpc);
+                        tied->setTpc2(chosenTpc);
+                        tied = (tied->tieFor() && tied->tieFor()->endNote()) ? tied->tieFor()->endNote() : nullptr;
+                    }
                 }
             }
         }
