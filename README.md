@@ -3,8 +3,8 @@
 
 An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MIDI recording** directly onto the score with intelligent post-recording quantization, polyphonic voice separation, drumkit voicing, and swing-to-straight notation conversion.
 
-🔗 **Download pre-built binaries (Linux AppImage, Windows `.exe`, macOS `.dmg`):**  
-👉 [Latest Releases (`v4.7.8-realtime-stable`)](https://github.com)
+🔗 **Download pre-built binaries (Windows `.msi`, macOS `.dmg`, Linux `.AppImage`):**  
+👉 **[Latest Releases (`v4.7.8-realtime-stable`)](https://github.com)**
 
 <img width="1920" height="1080" alt="Musescore-Realtime-2026-12-10 07-35-32" src="https://github.com/user-attachments/assets/9fa4cf2f-ba6f-4101-b7c5-e1596d376944" />
 
@@ -35,13 +35,25 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
 
 ---
 
----
-
 ## 🛠️ Recent Fixes & Improvements (`v4.7.8-realtime-stable`)
 
 - **Fixed macOS crash at score end:** Recording now safely auto-stops just before the end of the last measure and defers quantization dialog opening out of the audio/playback callback thread.
 - **Fixed `Undo` / `Redo` (`Ctrl+Z` / `Ctrl+Y`) with triplets & empty measures:** All tuplet slots and measure rests now use full undo-aware engraving commands, eliminating duplicate rests on `Undo` and missing notes on `Redo`.
 - **Added optional Smart Dynamics (`p` / `mf` / `f`) & Accents (`>`)** plus **Swing input → straight notation** and **Preserve recorded MIDI velocity**.
+
+## 📥 Installation
+
+* **Windows (`x86_64`):** Download `musescore-realtime-4.7.8-...-x86_64.msi` and run the installer (installs side-by-side without overwriting official MuseScore Studio). If Windows SmartScreen appears, click **More info** → **Run anyway**.
+* **macOS (Universal Apple Silicon M1–M4 & Intel):**
+  1. Download `musescore-realtime-4.7.8-....dmg` and drag **MuseScore Realtime 4.app** into **Applications**.
+  2. On first launch, **Right-click** (or Control-click) the app → **Open** to bypass Gatekeeper.
+  3. On **macOS Sequoia / Tahoe**, if macOS reports that the app cannot be opened or verified, open **Terminal** and run:
+     ```bash
+     xattr -cr "/Applications/MuseScore Realtime 4.app"
+     ```
+* **Linux (`x86_64` & `aarch64`):** Download the `.AppImage` file, make it executable (`chmod +x musescore-realtime-*.AppImage`), and run it.
+
+---
 
 ## 🎹 Quick Start
 
