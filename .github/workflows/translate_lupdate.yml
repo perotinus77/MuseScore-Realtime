@@ -8,8 +8,8 @@ on:
         required: true
         type: boolean
         default: false
-  schedule:
-    - cron: "0 12 * * Sun"
+#   schedule:
+#     - cron: "0 12 * * Sun"
 
 
 jobs:
