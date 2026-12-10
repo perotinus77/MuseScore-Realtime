@@ -63,3 +63,10 @@ cmake --build build --target mscore -j\$(nproc)
 ## 📄 License
 
 Licensed under the **GNU General Public License v3.0 (GPL-3.0)**, following upstream [MuseScore](https://github.com).
+
+## 🔐 Code Signing Policy
+
+Free code signing on Windows is provided by [SignPath.io](https://signpath.io), using a certificate by [SignPath Foundation](https://signpath.org).
+
+* **Committers & Reviewers:** Project maintainers (`@perotinus77`)
+* **Build & Release Pipeline:** All Windows binaries are built reproducibly via public GitHub Actions workflows from this repository.
