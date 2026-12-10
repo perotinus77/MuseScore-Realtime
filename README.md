@@ -4,7 +4,7 @@
 An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MIDI recording** directly onto the score with intelligent post-recording quantization, polyphonic voice separation, drumkit voicing, and swing-to-straight notation conversion.
 
 🔗 **Download pre-built binaries (Windows `.msi`, macOS `.dmg`, Linux `.AppImage`):**  
-👉 **[Latest Releases (`v4.7.8-realtime-stable`)](https://github.com)**
+👉 **[Latest Releases (`v4.7.8-realtime-stable`)](https://github.com/perotinus77/MuseScore-Realtime/releases/tag/v4.7.8-realtime-stable)**
 
 <img width="1920" height="1080" alt="Musescore-Realtime-2026-12-10 07-35-32" src="https://github.com/user-attachments/assets/9fa4cf2f-ba6f-4101-b7c5-e1596d376944" />
 
