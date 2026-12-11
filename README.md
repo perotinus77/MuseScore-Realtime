@@ -46,7 +46,7 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
 
 ## 📥 Installation
 
-* **Windows (`x86_64`):** Download `musescore-realtime-4.7.8-...-x86_64.msi` and run the installer (installs side-by-side without overwriting official MuseScore Studio), or download the portable `.7z` archive (`musescore-realtime-4.7.8-...-x86_64.7z`), extract it, and run `bin\MuseScore4.exe`. If Windows SmartScreen appears, click **More info** → **Run anyway**.
+* **Windows (`x86_64`):** Download `musescore-realtime-4.7.8-...-x86_64.msi` and run the installer (installs side-by-side without overwriting official MuseScore Studio), or download the portable `.paf.exe` package (`musescore-realtime-4.7.8-...-x86_64.paf.exe`), extract it to any folder, and run the application without modifying the Windows registry. If Windows SmartScreen appears, click **More info** → **Run anyway**.
 * **macOS (Universal Apple Silicon M1–M4 & Intel):**
   1. Download `musescore-realtime-4.7.8-....dmg` and drag **MuseScore Realtime 4.app** into **Applications**.
   2. On first launch, **Right-click** (or Control-click) the app → **Open** to bypass Gatekeeper.
