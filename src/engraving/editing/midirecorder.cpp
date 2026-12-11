@@ -1319,13 +1319,13 @@ void MidiRecorder::writeToScore(
                     }
                     if (firstBassNote) {
                         int fPc = ((firstBassNote->pitch() % 12) + 12) % 12;
-                        if (fPc == minTonicPc) minorScore += 12;
-                        if (fPc == majTonicPc) majorScore += 12;
+                        if (fPc == minTonicPc) minorScore += 20;
+                        if (fPc == majTonicPc) majorScore += 20;
                     }
                     if (lastBassNote) {
                         int lPc = ((lastBassNote->pitch() % 12) + 12) % 12;
-                        if (lPc == minTonicPc) minorScore += 14;
-                        if (lPc == majTonicPc) majorScore += 14;
+                        if (lPc == minTonicPc) minorScore += 25;
+                        if (lPc == majTonicPc) majorScore += 25;
                     }
                 }
                 return minorScore >= majorScore;
@@ -1551,11 +1551,11 @@ void MidiRecorder::applyPitchSpelling(
                             for (Note* fn : cr->notes()) {
                                 if (!fn || fn->tieBack()) continue;
                                 int pc = ((fn->pitch() % 12) + 12) % 12;
-                                if (pc == minTonicPc) minorScore += 4;
+                                if (pc == minTonicPc) minorScore += 3;
                                 if (pc == minThirdPc) minorScore += 2;
-                                if (pc == minLeadingPc) minorScore += 5;
-                                if (pc == majTonicPc) majorScore += 2;
-                                if (pc == majThirdPc) majorScore += 2;
+                                if (int(activeKey) <= 0 && pc == minLeadingPc) minorScore += 3;
+                                if (pc == majTonicPc) majorScore += 4;
+                                if (pc == majThirdPc) majorScore += 3;
                             }
                         }
                     }
