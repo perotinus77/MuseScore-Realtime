@@ -10,7 +10,7 @@
 1. Connect your MIDI keyboard or controller (USB MIDI, Bluetooth MIDI, or virtual MIDI port).
 2. Open **Edit → Preferences → I/O** (macOS: **MuseScore Realtime → Preferences → I/O**):
    - Select your MIDI input device.
-   - Set the audio buffer size to **256 samples or higher** (512 samples recommended on macOS/Windows) for accurate automatic latency compensation.
+   - Set the audio buffer size to **256 samples or lower** (e.g., **128** or **256 samples**) for low-latency live playing; automatic latency compensation will adjust for your buffer size.
 3. Create or open a score, make sure **Play** works properly, and select the measure where you want to start recording.
 
 ### Scenario 1: Recording Melody or Chords on a Single Staff
@@ -61,7 +61,7 @@
 1. Podłącz klawiaturę sterującą lub kontroler MIDI (USB MIDI, Bluetooth MIDI lub wirtualny port MIDI).
 2. Wejdź w **Edycja → Preferencje → Wejście/Wyjście (I/O)** (macOS: **MuseScore Realtime → Preferencje → I/O**):
    - Wybierz swoje urządzenie wejściowe MIDI.
-   - Ustaw rozmiar bufora audio na **minimum 256 próbek** (na macOS/Windows zalecane 512 próbek), aby automatyczna kompensacja opóźnień (latencji) działała precyzyjnie.
+   - Ustaw rozmiar bufora audio na **256 próbek lub mniej** (np. **128** lub **256 próbek**), aby zachować niskie opóźnienie odsłuchu podczas gry; automatyczna kompensacja latencji dopasuje się do wybranego bufora.
 3. Otwórz lub utwórz partyturę, upewnij się, że odtwarzanie działa, i kliknij takt, od którego chcesz rozpocząć nagrywanie.
 
 ### Scenariusz 1: Zapis muzyki na jednej pięciolinii (melodia lub akordy)

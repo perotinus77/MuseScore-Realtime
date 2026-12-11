@@ -83,7 +83,7 @@ Right after stopping a recording (**`Space`**), the **MIDI Quantization Settings
 4. **Swing input → straight notation:** Lets you perform with a natural swing feel and writes clean, even eighth/sixteenth notation onto the score *(add a **Swing** text marking from the **Tempo** palette to your score first so playback swings automatically)*.
 5. **Preserve recorded MIDI velocity:** Keeps the exact incoming MIDI `velocity` (`1–127`) on every recorded note so MuseScore plays back your exact touch and phrasing.
 6. **Generate dynamics & accents from velocity:** Automatically places phrase dynamics (**`p`**, **`mf`**, **`f`**) and articulation accents (**`>`**) derived from your playing velocity — ideal for expressive **Muse Sounds** playback.
-7. **Audio latency compensation:** Automatically calculates and compensates for audio output buffer latency *(in **Edit → Preferences → I/O**, select your MIDI keyboard and set the audio buffer size to at least **256 samples** for reliable timing)*.
+7. **Audio latency compensation:** Automatically calculates and compensates for audio output buffer latency *(in **Edit → Preferences → I/O**, select your MIDI keyboard and set the audio buffer size to **256 samples or lower** (e.g., **128** or **256 samples**) for low-latency live playing)*.
 8. **Hand split point:** Choose **No split (active staff only)** when recording a single hand/staff, or pick a split pitch from **`C3` to `C5`** to automatically route left- and right-hand notes onto the two staves of a Grand Staff (Piano/Organ).
 9. **Voice mode:**
    - **Chords only (1 voice per staff):** Default for pitched instruments; writes single lines and block chords into Voice 1.
