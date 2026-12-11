@@ -73,6 +73,31 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
 
 ---
 
+## 🎛️ MIDI Quantization Settings Dialog
+
+Right after stopping a recording (**`Space`**), the **MIDI Quantization Settings** dialog opens automatically (showing your active **Time signature** at the top and remembering your last used choices across takes):
+
+1. **Smallest note value (`1/4`, `1/8`, `1/16`, `1/32`):** Sets the rhythmic quantization grid for snapping note onset times and durations.
+2. **Allow triplets (eighth / quarter):** Enables triplet ratio detection so triplet figures are notated cleanly alongside binary rhythms.
+3. **Regroup rhythms (fix beaming & ties):** Enabled by default; automatically splits notes across beat boundaries with ties and groups beams according to standard engraving rules.
+4. **Swing input → straight notation:** Lets you perform with a natural swing feel and writes clean, even eighth/sixteenth notation onto the score *(add a **Swing** text marking from the **Tempo** palette to your score first so playback swings automatically)*.
+5. **Preserve recorded MIDI velocity:** Keeps the exact incoming MIDI `velocity` (`1–127`) on every recorded note so MuseScore plays back your exact touch and phrasing.
+6. **Generate dynamics & accents from velocity:** Automatically places phrase dynamics (**`p`**, **`mf`**, **`f`**) and articulation accents (**`>`**) derived from your playing velocity — ideal for expressive **Muse Sounds** playback.
+7. **Audio latency compensation:** Automatically calculates and compensates for audio output buffer latency *(in **Edit → Preferences → I/O**, select your MIDI keyboard and set the audio buffer size to at least **256 samples** for reliable timing)*.
+8. **Hand split point:** Choose **No split (active staff only)** when recording a single hand/staff, or pick a split pitch from **`C3` to `C5`** to automatically route left- and right-hand notes onto the two staves of a Grand Staff (Piano/Organ).
+9. **Voice mode:**
+   - **Chords only (1 voice per staff):** Default for pitched instruments; writes single lines and block chords into Voice 1.
+   - **Auto polyphony:** Automatically separates independent rhythmic layers into Voice 1 and Voice 2 on a single staff (also the default mode for drum staves).
+   - **Overdub into Voice 2 (keep Voice 1)** & **Overdub into Voice 3 (keep Voices 1 & 2):** Layer up to 3 independent polyphonic voices sequentially onto the same staff, each with its own rhythm.
+10. **Chromatic spelling (`Auto` / `Major` / `Minor` / `No Key / Atonal`):**
+    - **Auto:** Detects major, minor, or atonal (`No Key`) context from your key signature, bass voice-leading, and vertical chords.
+    - **Major / Minor:** Manually locks irregular chromatic scale spelling to major or minor mode for the active key signature.
+    - **No Key / Atonal:** Automatically activates when a *No Key* signature is present (or when selected manually), spelling ascending chromatic steps with sharps and descending steps with flats.
+
+Click **Apply & Write Notes** (or press **`Enter`**) to write the quantized notation onto the score and listen back immediately — or click **Cancel** (**`Esc`**) to discard the take.
+
+---
+
 ## 🛠️ Building from Source
 
 This repository follows the standard MuseScore Studio 4.7 CMake + Ninja build workflow (Qt 6.2+, C++17):
