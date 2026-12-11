@@ -8,6 +8,8 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
 
 🎬 **Video Demos & Tutorials:** **[YouTube — MuseScore Realtime Playlist](https://www.youtube.com/playlist?list=PLJSbCDOMgwpY)**
 
+📖 **Step-by-Step User Tutorial (EN / PL):** **[Read TUTORIAL.md](TUTORIAL.md)**
+
 <img width="1920" height="1080" alt="Musescore-Realtime-2026-12-10 07-35-32" src="https://github.com/user-attachments/assets/9fa4cf2f-ba6f-4101-b7c5-e1596d376944" />
 
 ---
