@@ -39,13 +39,14 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
 
 ## 🛠️ Recent Fixes & Improvements (`v4.7.8-realtime-stable`)
 
+- **Context-Aware Chromatic Pitch Spelling:** Combines MuseScore's Cambouropoulos pitch-spelling engine with melodic voice-leading and minor-mode context rules so ascending chromaticisms and leading tones use sharps (`F# → G` in C minor, `C# → D` in D minor) while descending chromaticisms use flats (`Gb → F`, `Db → C`).
 - **Fixed macOS crash at score end:** Recording now safely auto-stops just before the end of the last measure and defers quantization dialog opening out of the audio/playback callback thread.
 - **Fixed `Undo` / `Redo` (`Ctrl+Z` / `Ctrl+Y`) with triplets & empty measures:** All tuplet slots and measure rests now use full undo-aware engraving commands, eliminating duplicate rests on `Undo` and missing notes on `Redo`.
 - **Added optional Smart Dynamics (`p` / `mf` / `f`) & Accents (`>`)** plus **Swing input → straight notation** and **Preserve recorded MIDI velocity**.
 
 ## 📥 Installation
 
-* **Windows (`x86_64`):** Download `musescore-realtime-4.7.8-...-x86_64.msi` and run the installer (installs side-by-side without overwriting official MuseScore Studio). If Windows SmartScreen appears, click **More info** → **Run anyway**.
+* **Windows (`x86_64`):** Download `musescore-realtime-4.7.8-...-x86_64.msi` and run the installer (installs side-by-side without overwriting official MuseScore Studio), or download the portable `.7z` archive (`musescore-realtime-4.7.8-...-x86_64.7z`), extract it, and run `bin\MuseScore4.exe`. If Windows SmartScreen appears, click **More info** → **Run anyway**.
 * **macOS (Universal Apple Silicon M1–M4 & Intel):**
   1. Download `musescore-realtime-4.7.8-....dmg` and drag **MuseScore Realtime 4.app** into **Applications**.
   2. On first launch, **Right-click** (or Control-click) the app → **Open** to bypass Gatekeeper.
