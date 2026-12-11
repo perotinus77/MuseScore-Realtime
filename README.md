@@ -3,7 +3,7 @@
 
 An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MIDI recording** directly onto the score with intelligent post-recording quantization, polyphonic voice separation, drumkit voicing, and swing-to-straight notation conversion.
 
-🔗 **Download pre-built binaries (Windows `.msi`, macOS `.dmg`, Linux `.AppImage`):**  
+🔗 **Download pre-built binaries (Windows `.msi` & Portable `.paf.exe`, macOS `.dmg`, Linux `.AppImage`):**  
 👉 **[Latest Releases (`v4.7.8-realtime-stable`)](https://github.com/perotinus77/MuseScore-Realtime/releases/tag/v4.7.8-realtime-stable)**
 
 🎬 **Video Demos & Tutorials:** **[YouTube — MuseScore Realtime Playlist](https://www.youtube.com/playlist?list=PLJSbCDOMgwpY)**
@@ -32,6 +32,8 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
   - Automatically defaults to **Auto polyphony** on drum staves: cymbals & hi-hats are placed in **Voice 1** (stems up), while kick, snare, toms, and pedal hi-hat go into **Voice 2** (stems down), with percussive note durations snapped to clean beat-aligned binary values (`1/16`, `1/8`, `1/4`).
 - **Multi-Voice & Overdub Modes:**
   - **Chords only (1 voice per staff)** (default for pitched instruments), **Auto polyphony**, **Overdub into Voice 2 (keep Voice 1)**, and **Overdub into Voice 3 (keep Voices 1 & 2)**.
+- **Smart Chromatic & Harmonic Pitch Spelling (`Auto` / `Major` / `Minor` / `No Key / Atonal`):**
+  - Selectable directly in the quantization dialog (remembered across recordings), combining irregular chromatic scale voice-leading, cross-staff tertian chord spelling, tritone-substitute detection, and automatic atonal (`No Key`) handling.
 - **Grand Staff Hand Split & Audio Latency Compensation:**
   - Optional configurable split point (`No split (active staff only)` by default, or `C3`–`C5`) for two-hand piano recording, automatic audio buffer latency detection, automatic **Regroup rhythms** (clean beaming & ties across beats), and single-step atomic **`Ctrl + Z`** Undo.
 
@@ -77,7 +79,7 @@ This repository follows the standard MuseScore Studio 4.7 CMake + Ninja build wo
 
 ```bash
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target mscore -j\$(nproc)
+cmake --build build --target mscore -j$(nproc)
 ```
 
 ---
