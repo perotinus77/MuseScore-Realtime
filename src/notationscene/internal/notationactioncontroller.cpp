@@ -1104,6 +1104,7 @@ void NotationActionController::toggleMidiRealtimeRecord()
             query.addParam("showSplitOption", muse::Val(req.showSplitOption));
             query.addParam("splitIndex", muse::Val(req.splitIndex));
             query.addParam("voiceModeIndex", muse::Val(req.voiceModeIndex));
+            query.addParam("tonalityModeIndex", muse::Val(req.tonalityModeIndex));
 
             muse::RetVal<muse::Val> rv = interactive()->openSync(query);
             if (!rv.ret) {

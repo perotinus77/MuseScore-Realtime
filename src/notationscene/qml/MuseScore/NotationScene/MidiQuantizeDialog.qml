@@ -32,6 +32,7 @@ StyledDialogView {
     property bool showSplitOption: false
     property int splitIndex: 0
     property int voiceModeIndex: 1
+    property int tonalityModeIndex: 0
 
     readonly property var gridOptions: [
         { text: qsTrc("notation", "Quarter note (1/4)"), value: 480 },
@@ -56,6 +57,13 @@ StyledDialogView {
         { text: qsTrc("notation", "Chords only (1 voice per staff)"), value: 1 },
         { text: qsTrc("notation", "Overdub into Voice 2 (keep Voice 1)"), value: 2 },
         { text: qsTrc("notation", "Overdub into Voice 3 (keep Voices 1–2)"), value: 3 }
+    ]
+
+    readonly property var tonalityOptions: [
+        { text: qsTrc("notation", "Auto (detect major / minor / no key)"), value: 0 },
+        { text: qsTrc("notation", "Major (irregular chromatic scale)"), value: 1 },
+        { text: qsTrc("notation", "Minor (irregular chromatic scale)"), value: 2 },
+        { text: qsTrc("notation", "No Key / Atonal (up: #, down: b)"), value: 3 }
     ]
 
     property int savedSplitIndex: 5
@@ -247,6 +255,32 @@ StyledDialogView {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+
+            StyledTextLabel {
+                id: tonalityLabel
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignLeft
+                text: qsTrc("notation", "Chromatic spelling:")
+            }
+
+            StyledDropdown {
+                id: tonalityDropdown
+                Layout.preferredWidth: 215
+                model: root.tonalityOptions
+                currentIndex: root.tonalityModeIndex
+                navigation.name: "TonalityModeDropdown"
+                navigation.panel: navPanel
+                navigation.row: 9
+                navigation.accessible.name: tonalityLabel.text + " " + currentText
+                onActivated: function(index) {
+                    root.tonalityModeIndex = index
+                }
+            }
+        }
+
         ButtonBox {
             Layout.fillWidth: true
             Layout.topMargin: 6
@@ -273,7 +307,9 @@ StyledDialogView {
                         splitIndex: root.splitIndex,
                         splitPitch: root.showSplitOption ? root.splitOptions[root.splitIndex].value : -1,
                         voiceModeIndex: root.voiceModeIndex,
-                        voiceMode: root.voiceOptions[root.voiceModeIndex].value
+                        voiceMode: root.voiceOptions[root.voiceModeIndex].value,
+                        tonalityModeIndex: root.tonalityModeIndex,
+                        tonalityMode: root.tonalityOptions[root.tonalityModeIndex].value
                     }
                     root.ret = { errcode: 0, value: JSON.stringify(res) }
                     root.hide()

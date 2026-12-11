@@ -774,7 +774,8 @@ bool s_lastPreserveVelocity = false;
 bool s_lastGenerateDynamics = false;
 int s_lastLatencyMs = -1; // auto-detected on first open
 int s_lastSplitIndex = 0; // No split (active staff only)
-int s_lastVoiceModeIndex = 1; // Chords only for pitched staves
+int s_lastVoiceModeIndex = 1;
+int s_lastTonalityModeIndex = 0; // Chords only for pitched staves
 int s_lastDrumVoiceModeIndex = 0; // Auto polyphony (2 voices) for drum staves
 }
 
@@ -853,6 +854,7 @@ void NotationMidiInput::stopRecording()
         req.splitIndex = s_lastSplitIndex;
         const bool isDrumStaffStop = (recStaffObj && recStaffObj->isDrumStaff(Fraction::fromTicks(m_recordingStartTick)));
         req.voiceModeIndex = isDrumStaffStop ? s_lastDrumVoiceModeIndex : s_lastVoiceModeIndex;
+        req.tonalityModeIndex = s_lastTonalityModeIndex;
 
         m_quantizeDialogChannel.send(req);
         return;
@@ -899,6 +901,7 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
     int latencyMs = 20;
     int splitPitch = -1;
     mu::engraving::VoiceSeparationMode voiceMode = mu::engraving::VoiceSeparationMode::AutoPolyphony;
+    mu::engraving::ChromaticSpellingMode spellingMode = mu::engraving::ChromaticSpellingMode::Auto;
 
     QJsonDocument doc = QJsonDocument::fromJson(jsonResult.toUtf8());
     if (doc.isObject()) {
@@ -927,6 +930,8 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
             s_lastVoiceModeIndex = obj.value("voiceModeIndex").toInt(s_lastVoiceModeIndex);
         }
         voiceMode = static_cast<mu::engraving::VoiceSeparationMode>(obj.value("voiceMode").toInt(isDrumStaffApply ? 0 : 1));
+        s_lastTonalityModeIndex = obj.value("tonalityModeIndex").toInt(s_lastTonalityModeIndex);
+        spellingMode = static_cast<mu::engraving::ChromaticSpellingMode>(obj.value("tonalityMode").toInt(s_lastTonalityModeIndex));
     }
 
     int measureTicks = m_pendingMeasureTicks;
@@ -970,22 +975,30 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
 
             if (!upperNotes.empty()) {
                 auto upperChords = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, gridTicks, measureTicks, allowTriplets, voiceMode, false, deSwing);
-                mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords, false, preserveVelocity, generateDynamics);
+                mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords, false, preserveVelocity, generateDynamics, spellingMode);
             }
             if (!lowerNotes.empty()) {
                 auto lowerChords = mu::engraving::MidiRecorder::analyzeAndQuantize(lowerNotes, gridTicks, measureTicks, allowTriplets, voiceMode, false, deSwing);
-                mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords, false, preserveVelocity, false);
+                mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords, false, preserveVelocity, false, spellingMode);
             }
         } else {
             const bool isDrumStaff = (recStaffObj && recStaffObj->isDrumStaff(Fraction::fromTicks(m_recordingStartTick)));
             std::vector<mu::engraving::QuantizedChord> chords =
                 mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets, voiceMode, isDrumStaff, deSwing);
-            mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords, isDrumStaff, preserveVelocity, generateDynamics);
+            mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords, isDrumStaff, preserveVelocity, generateDynamics, spellingMode);
         }
         size_t measuresBefore = sc->nmeasures();
         int maxRecordedEndTick = m_recordingStartTick + measureTicks;
         for (const auto& rn : compensatedNotes) {
             maxRecordedEndTick = std::max(maxRecordedEndTick, rn.startTick + rn.durationTicks);
+        }
+        Measure* lastRecM = sc->tick2measure(Fraction::fromTicks(std::max(m_recordingStartTick, maxRecordedEndTick - 1)));
+        int clearEndTick = lastRecM ? lastRecM->endTick().ticks() : maxRecordedEndTick;
+        if (isGrandStaff && recPart && splitPitch >= 0) {
+            staff_idx_t upperStaffIdx = engraving::track2staff(recPart->startTrack());
+            mu::engraving::MidiRecorder::applyPitchSpelling(sc, upperStaffIdx, upperStaffIdx + 2, m_recordingStartTick, clearEndTick, spellingMode);
+        } else {
+            mu::engraving::MidiRecorder::applyPitchSpelling(sc, staffIdx, staffIdx + 1, m_recordingStartTick, clearEndTick, spellingMode);
         }
 
         sc->endCmd();

@@ -53,6 +53,13 @@ struct QuantizedChord {
     int endTick() const { return startTick + durationTicks; }
 };
 
+enum class ChromaticSpellingMode {
+    Auto = 0,
+    Major = 1,
+    Minor = 2,
+    NoKeyAtonal = 3
+};
+
 enum class VoiceSeparationMode {
     AutoPolyphony = 0,
     SingleVoice = 1,
@@ -79,7 +86,16 @@ public:
         const std::vector<QuantizedChord>& chords,
         bool isDrumStaff = false,
         bool preserveVelocity = false,
-        bool generateDynamics = false);
+        bool generateDynamics = false,
+        ChromaticSpellingMode spellingMode = ChromaticSpellingMode::Auto);
+
+    static void applyPitchSpelling(
+        Score* score,
+        staff_idx_t startStaffIdx,
+        staff_idx_t endStaffIdx,
+        int recordingStartTick,
+        int clearEndTick,
+        ChromaticSpellingMode spellingMode = ChromaticSpellingMode::Auto);
 };
 
 } // namespace mu::engraving

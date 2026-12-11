@@ -708,7 +708,8 @@ void MidiRecorder::writeToScore(
     const std::vector<QuantizedChord>& chords,
     bool isDrumStaff,
     bool preserveVelocity,
-    bool generateDynamics)
+    bool generateDynamics,
+    ChromaticSpellingMode spellingMode)
 {
     if (!score || chords.empty()) {
         return;
@@ -1254,33 +1255,150 @@ void MidiRecorder::writeToScore(
         if (!spelledNotes.empty()) {
             score->spellNotelist(spelledNotes);
 
-            // Refine chromatic spelling using melodic voice-leading & minor-mode leading-tone context:
-            // - Chromatic step resolving UP by semitone (e.g. F# -> G, C# -> D, G# -> A) -> prefer SHARP
-            // - Chromatic step resolving DOWN by semitone (e.g. Gb -> F, Db -> C, Ab -> G) -> prefer FLAT
-            // - In flat keys up to 3 flats (F/d, Bb/g, Eb/c), isolated tritone F#/Gb defaults to F# (leading tone to G)
+            // Irregular chromatic scale spelling on the line of fifths (TPC) for all 15 major & 15 minor keys:
+            // - Major ascending:  I, #I, II, #II, III, IV, #IV, V, #V, VI, bVII, VII  (e.g. C: c cis d dis e f fis g gis a b h)
+            // - Major descending: I, VII, bVII, VI, bVI, V, #IV, IV, III, bIII, II, bII (e.g. C: c h b a as g fis f e es d des)
+            // - Minor ascending uses the relative major irregular chromatic scale (e.g. c-minor -> Eb-major ascending)
+            // - Minor descending uses the parallel major irregular chromatic scale (e.g. c-minor -> C-major descending)
+            static constexpr int kAscTpcOffsets[12]  = { 0,  7, 2,  9, 4, -1, 6, 1,  8, 3, -2, 5 };
+            static constexpr int kDescTpcOffsets[12] = { 0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5 };
+
+            // Helper: determine minor vs major mode dynamically for the active key signature at a given tick
+            auto isMinorForKeyAt = [&](Key activeKey) -> bool {
+                int majTpc = key2Tpc(activeKey);
+                int minTpc = majTpc + 3;
+                int majTonicPc = ((tpc2pitch(majTpc) % 12) + 12) % 12;
+                int minTonicPc = ((tpc2pitch(minTpc) % 12) + 12) % 12;
+                int majThirdPc = (majTonicPc + 4) % 12;
+                int minThirdPc = (minTonicPc + 3) % 12;
+                int minLeadingPc = (minTonicPc + 11) % 12;
+
+                int minorScore = 0;
+                int majorScore = 0;
+
+                if (Part* part = spelledNotes.front()->part()) {
+                    staff_idx_t pStartStaff = track2staff(part->startTrack());
+                    staff_idx_t pEndStaff = pStartStaff + part->nstaves();
+                    staff_idx_t bassStaff = pEndStaff - 1;
+                    Note* firstBassNote = nullptr;
+                    Note* lastBassNote = nullptr;
+
+                    for (Measure* m = score->tick2measure(Fraction::fromTicks(recordingStartTick));
+                         m && m->tick().ticks() < clearEndTick;
+                         m = m->nextMeasure()) {
+                        for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                            int sTick = s->tick().ticks();
+                            if (sTick < recordingStartTick || sTick >= clearEndTick) continue;
+                            Staff* refSt = score->staff(bassStaff);
+                            if (refSt && refSt->key(Fraction::fromTicks(sTick)) != activeKey) continue;
+
+                            for (staff_idx_t st = pStartStaff; st < pEndStaff; ++st) {
+                                for (int vIdx = 0; vIdx < static_cast<int>(VOICES); ++vIdx) {
+                                    EngravingItem* el = s->element(st * VOICES + vIdx);
+                                    if (el && el->isChord()) {
+                                        Chord* cr = toChord(el);
+                                        if (st == bassStaff) {
+                                            if (Note* lowest = cr->downNote()) {
+                                                if (!firstBassNote) firstBassNote = lowest;
+                                                lastBassNote = lowest;
+                                            }
+                                        }
+                                        for (Note* fn : cr->notes()) {
+                                            if (!fn || fn->tieBack()) continue;
+                                            int pc = ((fn->pitch() % 12) + 12) % 12;
+                                            if (pc == minTonicPc) minorScore += 4;
+                                            if (pc == minThirdPc) minorScore += 2;
+                                            if (pc == minLeadingPc) minorScore += 5;
+                                            if (pc == majTonicPc) majorScore += 2;
+                                            if (pc == majThirdPc) majorScore += 2;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (firstBassNote) {
+                        int fPc = ((firstBassNote->pitch() % 12) + 12) % 12;
+                        if (fPc == minTonicPc) minorScore += 12;
+                        if (fPc == majTonicPc) majorScore += 12;
+                    }
+                    if (lastBassNote) {
+                        int lPc = ((lastBassNote->pitch() % 12) + 12) % 12;
+                        if (lPc == minTonicPc) minorScore += 14;
+                        if (lPc == majTonicPc) majorScore += 14;
+                    }
+                }
+                return minorScore >= majorScore;
+            };
+
+            // Vertical tertian chord spelling helper:
+            // When >= 3 distinct pitch classes sound simultaneously at a tick (e.g. A7, Eb7, Db7, Dm7),
+            // choose the enharmonic spelling that minimizes fifth-line (TPC) span so chords spell in thirds.
+            auto verticalChordTpcFor = [&](int targetTick, int targetPitch, Key activeKey) -> int {
+                std::vector<int> pcs;
+                if (Part* part = spelledNotes.front()->part()) {
+                    staff_idx_t pStartStaff = track2staff(part->startTrack());
+                    staff_idx_t pEndStaff = pStartStaff + part->nstaves();
+                    Measure* m = score->tick2measure(Fraction::fromTicks(targetTick));
+                    if (m) {
+                        if (Segment* s = m->findSegment(SegmentType::ChordRest, Fraction::fromTicks(targetTick))) {
+                            for (staff_idx_t st = pStartStaff; st < pEndStaff; ++st) {
+                                for (int vIdx = 0; vIdx < static_cast<int>(VOICES); ++vIdx) {
+                                    EngravingItem* el = s->element(st * VOICES + vIdx);
+                                    if (el && el->isChord()) {
+                                        for (Note* cn : toChord(el)->notes()) {
+                                            if (!cn) continue;
+                                            int pc = ((cn->pitch() % 12) + 12) % 12;
+                                            if (std::find(pcs.begin(), pcs.end(), pc) == pcs.end()) {
+                                                pcs.push_back(pc);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (pcs.size() < 3) {
+                    return TPC_INVALID;
+                }
+
+                int keyCenterTpc = key2Tpc(activeKey);
+                int targetPc = ((targetPitch % 12) + 12) % 12;
+                int sharpCand = clampEnharmonic(pitch2tpc(targetPitch, Key::C, Prefer::SHARPS), false);
+                int flatCand  = clampEnharmonic(pitch2tpc(targetPitch, Key::C, Prefer::FLATS), false);
+                if (sharpCand == flatCand) {
+                    return sharpCand;
+                }
+
+                // Evaluate total fifth-line compactness of the simultaneous chord for each candidate
+                auto scoreCandidate = [&](int candTpc) -> int {
+                    int minTpc = candTpc;
+                    int maxTpc = candTpc;
+                    int accidentalPenalty = std::abs(candTpc - keyCenterTpc);
+                    for (int pc : pcs) {
+                        if (pc == targetPc) continue;
+                        int sT = clampEnharmonic(pitch2tpc(60 + pc, Key::C, Prefer::SHARPS), false);
+                        int fT = clampEnharmonic(pitch2tpc(60 + pc, Key::C, Prefer::FLATS), false);
+                        int bestOther = (std::abs(sT - candTpc) <= std::abs(fT - candTpc)) ? sT : fT;
+                        minTpc = std::min(minTpc, bestOther);
+                        maxTpc = std::max(maxTpc, bestOther);
+                    }
+                    int span = maxTpc - minTpc;
+                    return span * 10 + accidentalPenalty;
+                };
+
+                return (scoreCandidate(sharpCand) <= scoreCandidate(flatCand)) ? sharpCand : flatCand;
+            };
+
             for (size_t i = 0; i < spelledNotes.size(); ++i) {
                 Note* n = spelledNotes[i];
                 if (!n || !n->chord()) continue;
                 Fraction tick = n->chord()->tick();
                 Key key = n->staff() ? n->staff()->key(tick) : Key::C;
                 int pPitch = n->pitch();
-                int pc = ((pPitch % 12) + 12) % 12;
 
-                // Only adjust black-key pitch classes (1=C#/Db, 3=D#/Eb, 6=F#/Gb, 8=G#/Ab, 10=A#/Bb)
-                if (pc != 1 && pc != 3 && pc != 6 && pc != 8 && pc != 10) {
-                    continue;
-                }
-
-                // Skip diatonic notes belonging to the key signature
-                int sharpTpc = pitch2tpc(pPitch, key, Prefer::SHARPS);
-                int flatTpc = pitch2tpc(pPitch, key, Prefer::FLATS);
-                if (sharpTpc == flatTpc) {
-                    continue;
-                }
-                if (tpc2alterByKey(sharpTpc, key) == 0 || tpc2alterByKey(flatTpc, key) == 0) {
-                    continue;
-                }
-
+                // Determine melodic direction (ascending vs descending) from neighbors
                 int nextPitch = -1;
                 for (size_t j = i + 1; j < spelledNotes.size(); ++j) {
                     if (spelledNotes[j]->chord() && spelledNotes[j]->chord()->tick() > tick) {
@@ -1296,33 +1414,46 @@ void MidiRecorder::writeToScore(
                     }
                 }
 
+                bool descending = false;
+                if (nextPitch >= 0 && nextPitch != pPitch) {
+                    descending = (nextPitch < pPitch);
+                } else if (prevPitch >= 0 && prevPitch != pPitch) {
+                    descending = (pPitch < prevPitch);
+                }
+
                 int chosenTpc = n->tpc();
-                if (nextPitch >= 0 && nextPitch - pPitch == 1) {
-                    // Resolving up by half-step (e.g. F# -> G, C# -> D, G# -> A) -> sharp
-                    chosenTpc = sharpTpc;
-                } else if (nextPitch >= 0 && pPitch - nextPitch == 1) {
-                    // Resolving down by half-step (e.g. Gb -> F, Db -> C, Ab -> G) -> flat
-                    chosenTpc = flatTpc;
-                } else if (prevPitch >= 0 && pPitch - prevPitch == 1 && nextPitch >= 0 && nextPitch > pPitch) {
-                    // Ascending chromatic passing tone -> sharp
-                    chosenTpc = sharpTpc;
-                } else if (prevPitch >= 0 && prevPitch - pPitch == 1 && nextPitch >= 0 && nextPitch < pPitch) {
-                    // Descending chromatic passing tone -> flat
-                    chosenTpc = flatTpc;
-                } else if (pc == 6 && int(key) >= int(Key::E_B) && int(key) <= int(Key::C)) {
-                    // In C minor / G minor / D minor / C major, isolated F#/Gb is almost always F# (#4 leading to G)
-                    chosenTpc = sharpTpc;
-                } else if (pc == 1 && int(key) >= int(Key::B_B) && int(key) <= int(Key::C)) {
-                    // In D minor / G minor / C major, isolated C#/Db is almost always C# (#7 leading to D)
-                    chosenTpc = sharpTpc;
+                bool isStaffAtonal = (n->staff() && n->staff()->keySigEvent(tick).isAtonal());
+                int chordTpc = (spellingMode == ChromaticSpellingMode::NoKeyAtonal || (spellingMode == ChromaticSpellingMode::Auto && isStaffAtonal))
+                    ? TPC_INVALID
+                    : verticalChordTpcFor(tick.ticks(), pPitch, key);
+                if (chordTpc != TPC_INVALID) {
+                    chosenTpc = chordTpc;
+                } else if (spellingMode == ChromaticSpellingMode::NoKeyAtonal
+                    || (spellingMode == ChromaticSpellingMode::Auto && isStaffAtonal)) {
+                    // Atonal / No Key mode: ascending chromatic motion uses sharps, descending uses flats
+                    int rawTpc = pitch2tpc(pPitch, Key::C, descending ? Prefer::FLATS : Prefer::SHARPS);
+                    chosenTpc = clampEnharmonic(rawTpc, false);
+                } else {
+                    bool isMinorContext = false;
+                    if (spellingMode == ChromaticSpellingMode::Major) {
+                        isMinorContext = false;
+                    } else if (spellingMode == ChromaticSpellingMode::Minor) {
+                        isMinorContext = true;
+                    } else {
+                        isMinorContext = isMinorForKeyAt(key);
+                    }
+                    int majTonicTpc = key2Tpc(key);
+                    int minTonicTpc = majTonicTpc + 3;
+                    // In minor: ascending follows relative major (majTonicTpc), descending follows parallel major (minTonicTpc)
+                    int baseTonicTpc = (isMinorContext && descending) ? minTonicTpc : majTonicTpc;
+                    int baseTonicPc = ((tpc2pitch(baseTonicTpc) % 12) + 12) % 12;
+                    int semitoneFromBase = (((pPitch - baseTonicPc) % 12) + 12) % 12;
+
+                    int rawTpc = baseTonicTpc + (descending ? kDescTpcOffsets[semitoneFromBase] : kAscTpcOffsets[semitoneFromBase]);
+                    chosenTpc = clampEnharmonic(rawTpc, false);
                 }
 
                 if (chosenTpc != n->tpc() && tpcIsValid(chosenTpc)) {
-                    n->setTpcFromPitch(Prefer::NEAREST);
-                    n->undoChangeProperty(Pid::TPC1, chosenTpc);
-                    if (n->staff() && n->staff()->part() && !n->staff()->part()->instrument(tick)->transpose().isZero()) {
-                        // Keep concert/written TPC consistent via changeAllTpcs
-                    }
                     Note* tied = n;
                     while (tied) {
                         tied->setTpc1(chosenTpc);
@@ -1334,5 +1465,318 @@ void MidiRecorder::writeToScore(
         }
     }
 
+}
+void MidiRecorder::applyPitchSpelling(
+    Score* score,
+    staff_idx_t startStaffIdx,
+    staff_idx_t endStaffIdx,
+    int recordingStartTick,
+    int clearEndTick,
+    ChromaticSpellingMode spellingMode)
+{
+    if (!score || startStaffIdx >= score->nstaves()) {
+        return;
+    }
+    endStaffIdx = std::min(endStaffIdx, score->nstaves());
+
+    static constexpr int kAscTpcOffsets[12]  = { 0,  7, 2,  9, 4, -1, 6, 1,  8, 3, -2, 5 };
+    static constexpr int kDescTpcOffsets[12] = { 0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5 };
+
+    struct SoundingEntry {
+        int startTick;
+        int endTick;
+        int pitch;
+    };
+    std::vector<SoundingEntry> allSounding;
+    for (Measure* m = score->tick2measure(Fraction::fromTicks(recordingStartTick));
+         m && m->tick().ticks() < clearEndTick;
+         m = m->nextMeasure()) {
+        for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+            int sTick = s->tick().ticks();
+            if (sTick < recordingStartTick || sTick >= clearEndTick) continue;
+            for (staff_idx_t st = startStaffIdx; st < endStaffIdx; ++st) {
+                Staff* stObj = score->staff(st);
+                if (!stObj || stObj->isDrumStaff(Fraction::fromTicks(sTick))) continue;
+                for (int vIdx = 0; vIdx < static_cast<int>(VOICES); ++vIdx) {
+                    EngravingItem* el = s->element(st * VOICES + vIdx);
+                    if (el && el->isChord()) {
+                        Chord* cr = toChord(el);
+                        int cEnd = sTick + cr->actualTicks().ticks();
+                        for (Note* cn : cr->notes()) {
+                            if (cn) {
+                                allSounding.push_back({ sTick, cEnd, cn->pitch() });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    auto isMinorForKeyAt = [&](Key activeKey) -> bool {
+        int majTpc = key2Tpc(activeKey);
+        int minTpc = majTpc + 3;
+        int majTonicPc = ((tpc2pitch(majTpc) % 12) + 12) % 12;
+        int minTonicPc = ((tpc2pitch(minTpc) % 12) + 12) % 12;
+        int majThirdPc = (majTonicPc + 4) % 12;
+        int minThirdPc = (minTonicPc + 3) % 12;
+        int minLeadingPc = (minTonicPc + 11) % 12;
+
+        int minorScore = 0;
+        int majorScore = 0;
+        staff_idx_t bassStaff = endStaffIdx - 1;
+        Note* firstBassNote = nullptr;
+        Note* lastBassNote = nullptr;
+
+        for (Measure* m = score->tick2measure(Fraction::fromTicks(recordingStartTick));
+             m && m->tick().ticks() < clearEndTick;
+             m = m->nextMeasure()) {
+            for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                int sTick = s->tick().ticks();
+                if (sTick < recordingStartTick || sTick >= clearEndTick) continue;
+                Staff* refSt = score->staff(bassStaff);
+                if (refSt && refSt->key(Fraction::fromTicks(sTick)) != activeKey) continue;
+
+                for (staff_idx_t st = startStaffIdx; st < endStaffIdx; ++st) {
+                    for (int vIdx = 0; vIdx < static_cast<int>(VOICES); ++vIdx) {
+                        EngravingItem* el = s->element(st * VOICES + vIdx);
+                        if (el && el->isChord()) {
+                            Chord* cr = toChord(el);
+                            if (st == bassStaff) {
+                                if (Note* lowest = cr->downNote()) {
+                                    if (!firstBassNote) firstBassNote = lowest;
+                                    lastBassNote = lowest;
+                                }
+                            }
+                            for (Note* fn : cr->notes()) {
+                                if (!fn || fn->tieBack()) continue;
+                                int pc = ((fn->pitch() % 12) + 12) % 12;
+                                if (pc == minTonicPc) minorScore += 4;
+                                if (pc == minThirdPc) minorScore += 2;
+                                if (pc == minLeadingPc) minorScore += 5;
+                                if (pc == majTonicPc) majorScore += 2;
+                                if (pc == majThirdPc) majorScore += 2;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (firstBassNote) {
+            int fPc = ((firstBassNote->pitch() % 12) + 12) % 12;
+            if (fPc == minTonicPc) minorScore += 12;
+            if (fPc == majTonicPc) majorScore += 12;
+        }
+        if (lastBassNote) {
+            int lPc = ((lastBassNote->pitch() % 12) + 12) % 12;
+            if (lPc == minTonicPc) minorScore += 14;
+            if (lPc == majTonicPc) majorScore += 14;
+        }
+        return minorScore >= majorScore;
+    };
+
+    auto verticalChordTpcFor = [&](int targetTick, int targetPitch, Key activeKey) -> int {
+        std::vector<int> pcs;
+        int lookaheadEnd = targetTick + 960;
+        for (const auto& se : allSounding) {
+            if (se.startTick <= targetTick && se.endTick > targetTick) {
+                lookaheadEnd = std::min(lookaheadEnd, se.endTick);
+                int pc = ((se.pitch % 12) + 12) % 12;
+                if (std::find(pcs.begin(), pcs.end(), pc) == pcs.end()) {
+                    pcs.push_back(pc);
+                }
+            }
+        }
+        // If bass note is struck alone (stride / oom-pah texture) before the right-hand chord enters after a rest,
+        // include chord tones entering within the same bass note's span (up to 1 quarter note ahead).
+        if (pcs.size() < 3 && lookaheadEnd > targetTick) {
+            int firstChordTick = -1;
+            for (const auto& se : allSounding) {
+                if (se.startTick > targetTick && se.startTick < lookaheadEnd) {
+                    if (firstChordTick < 0 || se.startTick < firstChordTick) {
+                        firstChordTick = se.startTick;
+                    }
+                }
+            }
+            if (firstChordTick > targetTick) {
+                for (const auto& se : allSounding) {
+                    if (se.startTick <= firstChordTick && se.endTick > firstChordTick) {
+                        int pc = ((se.pitch % 12) + 12) % 12;
+                        if (std::find(pcs.begin(), pcs.end(), pc) == pcs.end()) {
+                            pcs.push_back(pc);
+                        }
+                    }
+                }
+            }
+        }
+        if (pcs.size() < 3) {
+            return TPC_INVALID;
+        }
+
+        int keyCenterTpc = key2Tpc(activeKey);
+        int targetPc = ((targetPitch % 12) + 12) % 12;
+        int sharpCand = clampEnharmonic(pitch2tpc(targetPitch, Key::C, Prefer::SHARPS), false);
+        int flatCand  = clampEnharmonic(pitch2tpc(targetPitch, Key::C, Prefer::FLATS), false);
+        if (sharpCand == flatCand) {
+            return sharpCand;
+        }
+
+        // Check if the bass voice is moving chromatically downward by semitones (e.g. D -> Db -> C or C -> Cb -> Bb):
+        // in tonal/jazz harmony, a chromatic downward-resolving bass chord is a tritone sub (Db7, Cb7) -> prefer flats!
+        staff_idx_t bassStaff = endStaffIdx - 1;
+        int bassPitchAtTick = -1;
+        int prevBassPitch = -1;
+        int nextBassPitch = -1;
+        for (Measure* m = score->tick2measure(Fraction::fromTicks(recordingStartTick));
+             m && m->tick().ticks() < clearEndTick;
+             m = m->nextMeasure()) {
+            for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                int sTick = s->tick().ticks();
+                if (sTick < recordingStartTick || sTick >= clearEndTick) continue;
+                for (int vIdx = 0; vIdx < static_cast<int>(VOICES); ++vIdx) {
+                    EngravingItem* el = s->element(bassStaff * VOICES + vIdx);
+                    if (el && el->isChord()) {
+                        Note* low = toChord(el)->downNote();
+                        if (!low) continue;
+                        int bp = low->pitch();
+                        int sEnd = sTick + toChord(el)->actualTicks().ticks();
+                        if (sEnd <= targetTick) {
+                            prevBassPitch = bp;
+                        } else if (sTick <= targetTick && sEnd > targetTick) {
+                            bassPitchAtTick = bp;
+                        } else if (sTick > targetTick && nextBassPitch < 0) {
+                            nextBassPitch = bp;
+                        }
+                    }
+                }
+            }
+        }
+        int tritoneSubFlatBonus = 0;
+        if (bassPitchAtTick >= 0 && prevBassPitch >= 0 && nextBassPitch >= 0) {
+            if ((prevBassPitch - bassPitchAtTick == 1) && (bassPitchAtTick - nextBassPitch == 1)) {
+                tritoneSubFlatBonus = 60; // Strongly prefer flat tritone-sub spelling (Db7, Cb7)
+            } else if ((bassPitchAtTick - prevBassPitch == 1) && (nextBassPitch - bassPitchAtTick == 1)) {
+                tritoneSubFlatBonus = -60; // Strongly prefer sharp ascending-bass spelling (C#dim7, B7)
+            }
+        }
+
+        auto scoreCandidate = [&](int candTpc) -> int {
+            int minTpc = candTpc;
+            int maxTpc = candTpc;
+            int accidentalPenalty = std::abs(candTpc - keyCenterTpc);
+            for (int pc : pcs) {
+                if (pc == targetPc) continue;
+                int sT = clampEnharmonic(pitch2tpc(60 + pc, Key::C, Prefer::SHARPS), false);
+                int fT = clampEnharmonic(pitch2tpc(60 + pc, Key::C, Prefer::FLATS), false);
+                int bestOther = (std::abs(sT - candTpc) <= std::abs(fT - candTpc)) ? sT : fT;
+                minTpc = std::min(minTpc, bestOther);
+                maxTpc = std::max(maxTpc, bestOther);
+            }
+            int span = maxTpc - minTpc;
+            return span * 10 + accidentalPenalty;
+        };
+
+        return (scoreCandidate(sharpCand) <= (scoreCandidate(flatCand) - tritoneSubFlatBonus)) ? sharpCand : flatCand;
+    };
+
+    for (staff_idx_t st = startStaffIdx; st < endStaffIdx; ++st) {
+        Staff* stObj = score->staff(st);
+        if (!stObj || stObj->isDrumStaff(Fraction::fromTicks(recordingStartTick))) {
+            continue;
+        }
+        std::vector<Note*> spelledNotes;
+        for (Measure* m = score->tick2measure(Fraction::fromTicks(recordingStartTick));
+             m && m->tick().ticks() < clearEndTick;
+             m = m->nextMeasure()) {
+            for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                int sTick = s->tick().ticks();
+                if (sTick < recordingStartTick || sTick >= clearEndTick) continue;
+                for (int vIdx = 0; vIdx < static_cast<int>(VOICES); ++vIdx) {
+                    EngravingItem* el = s->element(st * VOICES + vIdx);
+                    if (el && el->isChord()) {
+                        for (Note* n : toChord(el)->notes()) {
+                            if (n && !n->tieBack()) {
+                                spelledNotes.push_back(n);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (spelledNotes.empty()) {
+            continue;
+        }
+
+        score->spellNotelist(spelledNotes);
+
+        for (size_t i = 0; i < spelledNotes.size(); ++i) {
+            Note* n = spelledNotes[i];
+            if (!n || !n->chord()) continue;
+            Fraction tick = n->chord()->tick();
+            Key key = n->staff() ? n->staff()->key(tick) : Key::C;
+            int pPitch = n->pitch();
+
+            int nextPitch = -1;
+            for (size_t j = i + 1; j < spelledNotes.size(); ++j) {
+                if (spelledNotes[j]->chord() && spelledNotes[j]->chord()->tick() > tick) {
+                    nextPitch = spelledNotes[j]->pitch();
+                    break;
+                }
+            }
+            int prevPitch = -1;
+            for (size_t j = i; j > 0; --j) {
+                if (spelledNotes[j - 1]->chord() && spelledNotes[j - 1]->chord()->tick() < tick) {
+                    prevPitch = spelledNotes[j - 1]->pitch();
+                    break;
+                }
+            }
+
+            bool descending = false;
+            if (nextPitch >= 0 && nextPitch != pPitch) {
+                descending = (nextPitch < pPitch);
+            } else if (prevPitch >= 0 && prevPitch != pPitch) {
+                descending = (pPitch < prevPitch);
+            }
+
+            int chosenTpc = n->tpc();
+            bool isStaffAtonal = (n->staff() && n->staff()->keySigEvent(tick).isAtonal());
+            int chordTpc = (spellingMode == ChromaticSpellingMode::NoKeyAtonal || (spellingMode == ChromaticSpellingMode::Auto && isStaffAtonal))
+                ? TPC_INVALID
+                : verticalChordTpcFor(tick.ticks(), pPitch, key);
+            if (chordTpc != TPC_INVALID) {
+                chosenTpc = chordTpc;
+            } else if (spellingMode == ChromaticSpellingMode::NoKeyAtonal
+                || (spellingMode == ChromaticSpellingMode::Auto && isStaffAtonal)) {
+                int rawTpc = pitch2tpc(pPitch, Key::C, descending ? Prefer::FLATS : Prefer::SHARPS);
+                chosenTpc = clampEnharmonic(rawTpc, false);
+            } else {
+                bool isMinorContext = false;
+                if (spellingMode == ChromaticSpellingMode::Major) {
+                    isMinorContext = false;
+                } else if (spellingMode == ChromaticSpellingMode::Minor) {
+                    isMinorContext = true;
+                } else {
+                    isMinorContext = isMinorForKeyAt(key);
+                }
+                int majTonicTpc = key2Tpc(key);
+                int minTonicTpc = majTonicTpc + 3;
+                int baseTonicTpc = (isMinorContext && descending) ? minTonicTpc : majTonicTpc;
+                int baseTonicPc = ((tpc2pitch(baseTonicTpc) % 12) + 12) % 12;
+                int semitoneFromBase = (((pPitch - baseTonicPc) % 12) + 12) % 12;
+
+                int rawTpc = baseTonicTpc + (descending ? kDescTpcOffsets[semitoneFromBase] : kAscTpcOffsets[semitoneFromBase]);
+                chosenTpc = clampEnharmonic(rawTpc, false);
+            }
+
+            if (chosenTpc != n->tpc() && tpcIsValid(chosenTpc)) {
+                Note* tied = n;
+                while (tied) {
+                    tied->setTpc1(chosenTpc);
+                    tied->setTpc2(chosenTpc);
+                    tied = (tied->tieFor() && tied->tieFor()->endNote()) ? tied->tieFor()->endNote() : nullptr;
+                }
+            }
+        }
+    }
 }
 } // namespace mu::engraving

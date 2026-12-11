@@ -56,6 +56,7 @@ public:
         bool showSplitOption = false;
         int splitIndex = 0;
         int voiceModeIndex = 1;
+        int tonalityModeIndex = 0;
     };
 
     virtual muse::async::Channel<MidiQuantizeDialogRequest> quantizeDialogRequested() const { return {}; }
