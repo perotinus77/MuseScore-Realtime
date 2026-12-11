@@ -39,7 +39,11 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
 
 ## 🛠️ Recent Fixes & Improvements (`v4.7.8-realtime-stable`)
 
-- **Context-Aware Chromatic Pitch Spelling:** Combines MuseScore's Cambouropoulos pitch-spelling engine with melodic voice-leading and minor-mode context rules so ascending chromaticisms and leading tones use sharps (`F# → G` in C minor, `C# → D` in D minor) while descending chromaticisms use flats (`Gb → F`, `Db → C`).
+- **Smart Chromatic & Harmonic Pitch Spelling (`Auto` / `Major` / `Minor` / `No Key / Atonal`):**
+  - **Auto Mode:** Automatically detects major, minor, or atonal (`No Key`) staff signatures from bass voice-leading and harmonic context (remembering your last selected mode across recordings).
+  - **Irregular Chromatic Scale Rules:** Applies classical functional chromatic spelling across all 15 major and 15 minor keys (major ascending uses raised `I, II, IV, V` and lowered `VII`; major descending uses lowered `VII, VI, III, II` with `#IV`; minor ascending follows the relative major and minor descending follows the parallel major, with double sharps/flats disabled for clean sight-reading).
+  - **Cross-Staff Tertian Chord & Tritone-Sub Spelling:** Analyzes simultaneous and sustained chords across both piano staves (including stride/oom-pah textures) to spell chords in thirds (`A7` with `C#`, `Eb7` with `Db`) and properly spell downward-resolving tritone substitutes (`Db7 → C`, `Cb7 → Bb`, `Gb7 → F`).
+  - **No Key / Atonal Mode:** Automatically activates on atonal key signatures (or when selected manually) to spell ascending chromatic motion with sharps and descending chromatic motion with flats.
 - **Fixed macOS crash at score end:** Recording now safely auto-stops just before the end of the last measure and defers quantization dialog opening out of the audio/playback callback thread.
 - **Fixed `Undo` / `Redo` (`Ctrl+Z` / `Ctrl+Y`) with triplets & empty measures:** All tuplet slots and measure rests now use full undo-aware engraving commands, eliminating duplicate rests on `Undo` and missing notes on `Redo`.
 - **Added optional Smart Dynamics (`p` / `mf` / `f`) & Accents (`>`)** plus **Swing input → straight notation** and **Preserve recorded MIDI velocity**.
