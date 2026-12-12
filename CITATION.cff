@@ -8,6 +8,7 @@ authors:
     orcid: "https://orcid.org"
     affiliation: "Kazimierz Wielki University (UKW) in Bydgoszcz, Poland"
     website: "https://piotrkomorowski.info"
+doi: "10.5281/zenodo.25121776"
 repository-code: "https://github.com"
 url: "https://github.com"
 abstract: "An experimental open-source fork of MuseScore Studio 4.7 introducing real-time MIDI recording directly onto the score with 1-bar metronome count-in, automatic audio buffer latency compensation, post-recording rhythmic quantization, triplet detection, barline-aware rhythm regrouping, swing-to-straight notation conversion, polyphonic voice separation (including 2-voice drumkit separation and 3-voice overdubbing), grand-staff hand splitting, velocity-to-dynamics/accents generation, and context-aware irregular chromatic scale & cross-staff tertian harmonic pitch spelling."

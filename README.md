@@ -1,6 +1,8 @@
 
 # MuseScore Realtime 4.7 — Real-Time MIDI Recording Fork
 
+[![DOI](https://zenodo.org/badge/github/1474304151.svg)](https://doi.org/10.5281/zenodo.25121776)
+
 An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MIDI recording** directly onto the score with intelligent post-recording quantization, polyphonic voice separation, drumkit voicing, and swing-to-straight notation conversion.
 
 🔗 **Download pre-built binaries (Windows `.msi` & Portable `.paf.exe`, macOS `.dmg`, Linux `.AppImage`):**  
