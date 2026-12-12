@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+title: "MuseScore Realtime 4.7: Real-Time MIDI Recording, Quantization, and Harmonic Pitch-Spelling Extension for MuseScore Studio"
+message: "If you use this software in your compositional, pedagogical, or academic work, please cite it using the metadata from this file."
+type: software
+authors:
+  - family-names: "Komorowski"
+    given-names: "Piotr A."
+    orcid: "https://orcid.org"
+    affiliation: "Kazimierz Wielki University (UKW) in Bydgoszcz, Poland"
+    website: "https://piotrkomorowski.info"
+repository-code: "https://github.com"
+url: "https://github.com"
+abstract: "An experimental open-source fork of MuseScore Studio 4.7 introducing real-time MIDI recording directly onto the score with 1-bar metronome count-in, automatic audio buffer latency compensation, post-recording rhythmic quantization, triplet detection, barline-aware rhythm regrouping, swing-to-straight notation conversion, polyphonic voice separation (including 2-voice drumkit separation and 3-voice overdubbing), grand-staff hand splitting, velocity-to-dynamics/accents generation, and context-aware irregular chromatic scale & cross-staff tertian harmonic pitch spelling."
+keywords:
+  - "music notation"
+  - "real-time MIDI recording"
+  - "computer-assisted composition"
+  - "CAC"
+  - "pitch spelling"
+  - "rhythmic quantization"
+  - "MuseScore"
+  - "music technology"
+license: GPL-3.0-only
+version: "4.7.8-realtime-stable"
+date-released: "2026-12-12"

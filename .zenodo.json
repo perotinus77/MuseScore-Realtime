@@ -1,0 +1,24 @@
+{
+  "title": "MuseScore Realtime 4.7: Real-Time MIDI Recording, Quantization, and Harmonic Pitch-Spelling Extension for MuseScore Studio",
+  "upload_type": "software",
+  "description": "An experimental open-source fork of MuseScore Studio 4.7 introducing real-time MIDI recording directly onto the score with automatic latency compensation, rhythmic quantization, swing-to-straight notation conversion, polyphonic voice separation, drumkit voicing, velocity-to-dynamics generation, and context-aware chromatic/harmonic pitch spelling (Auto / Major / Minor / No Key).",
+  "creators": [
+    {
+      "name": "Komorowski, Piotr A.",
+      "affiliation": "Kazimierz Wielki University (UKW) in Bydgoszcz, Poland",
+      "orcid": "0000-0001-5415-8178"
+    }
+  ],
+  "keywords": [
+    "music notation",
+    "real-time MIDI recording",
+    "computer-assisted composition",
+    "CAC",
+    "pitch spelling",
+    "rhythmic quantization",
+    "MuseScore",
+    "music technology"
+  ],
+  "license": "GPL-3.0-only",
+  "access_right": "open"
+}
