@@ -975,17 +975,17 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
 
             if (!upperNotes.empty()) {
                 auto upperChords = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, gridTicks, measureTicks, allowTriplets, voiceMode, false, deSwing);
-                mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords, false, preserveVelocity, generateDynamics, spellingMode);
+                mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords, false, preserveVelocity, generateDynamics, spellingMode, regroupRhythms);
             }
             if (!lowerNotes.empty()) {
                 auto lowerChords = mu::engraving::MidiRecorder::analyzeAndQuantize(lowerNotes, gridTicks, measureTicks, allowTriplets, voiceMode, false, deSwing);
-                mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords, false, preserveVelocity, false, spellingMode);
+                mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords, false, preserveVelocity, false, spellingMode, regroupRhythms);
             }
         } else {
             const bool isDrumStaff = (recStaffObj && recStaffObj->isDrumStaff(Fraction::fromTicks(m_recordingStartTick)));
             std::vector<mu::engraving::QuantizedChord> chords =
                 mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets, voiceMode, isDrumStaff, deSwing);
-            mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords, isDrumStaff, preserveVelocity, generateDynamics, spellingMode);
+            mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords, isDrumStaff, preserveVelocity, generateDynamics, spellingMode, regroupRhythms);
         }
         size_t measuresBefore = sc->nmeasures();
         int maxRecordedEndTick = m_recordingStartTick + measureTicks;

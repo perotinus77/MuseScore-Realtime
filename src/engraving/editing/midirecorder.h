@@ -87,7 +87,8 @@ public:
         bool isDrumStaff = false,
         bool preserveVelocity = false,
         bool generateDynamics = false,
-        ChromaticSpellingMode spellingMode = ChromaticSpellingMode::Auto);
+        ChromaticSpellingMode spellingMode = ChromaticSpellingMode::Auto,
+        bool regroupRhythms = true);
 
     static void applyPitchSpelling(
         Score* score,

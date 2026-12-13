@@ -709,7 +709,8 @@ void MidiRecorder::writeToScore(
     bool isDrumStaff,
     bool preserveVelocity,
     bool generateDynamics,
-    ChromaticSpellingMode spellingMode)
+    ChromaticSpellingMode spellingMode,
+    bool regroupRhythms)
 {
     if (!score || chords.empty()) {
         return;
@@ -1060,43 +1061,7 @@ void MidiRecorder::writeToScore(
             if (isDrumStaff && !voiceChords[1].empty()) {
                 stemDir = (v == 0) ? DirectionV::UP : DirectionV::DOWN;
             }
-            // Split 16th-offset syncopations across the half-bar midpoint (e.g. beat 2 in 2/4 or beat 3 in 4/4)
-            // so an eighth note crossing the middle of the bar becomes two tied 16th notes!
-            Measure* syncM = score->tick2measure(Fraction::fromTicks(ch.startTick));
-            int mStartTick = syncM ? syncM->tick().ticks() : ch.startTick;
-            int mLenTicks  = syncM ? syncM->ticks().ticks() : 1920;
-            int halfBarTick = mStartTick + mLenTicks / 2;
-            bool isEvenDupleBar = (syncM && (syncM->timesig().numerator() == 2 || syncM->timesig().numerator() == 4)
-                                   && (syncM->timesig().denominator() == 4 || syncM->timesig().denominator() == 8));
-            bool isSixteenthSyncopation = (((ch.startTick - mStartTick) % 240) != 0);
-            if (isEvenDupleBar && isSixteenthSyncopation
-                && ch.startTick > mStartTick && ch.startTick < halfBarTick
-                && ch.startTick + safeDuration > halfBarTick
-                && ch.startTick + safeDuration <= mStartTick + mLenTicks) {
-                int part1 = halfBarTick - ch.startTick;
-                int part2 = safeDuration - part1;
-                score->setNoteRest(seg, track, nv0, Fraction::fromTicks(part1), stemDir);
-                if (Segment* halfSeg = syncM->getSegment(SegmentType::ChordRest, Fraction::fromTicks(halfBarTick))) {
-                    score->setNoteRest(halfSeg, track, nv0, Fraction::fromTicks(part2), stemDir);
-                    EngravingItem* el1 = seg->element(track);
-                    EngravingItem* el2 = halfSeg->element(track);
-                    if (el1 && el1->isChord() && el2 && el2->isChord()) {
-                        Note* n1 = toChord(el1)->upNote();
-                        Note* n2 = toChord(el2)->upNote();
-                        if (n1 && n2) {
-                            Tie* midTie = Factory::createTie(n1);
-                            midTie->setStartNote(n1);
-                            midTie->setEndNote(n2);
-                            midTie->setTrack(track);
-                            n1->setTieFor(midTie);
-                            n2->setTieBack(midTie);
-                            score->undoAddElement(midTie);
-                        }
-                    }
-                }
-            } else {
-                score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), stemDir);
-            }
+            score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), stemDir);
 
             if (preserveVelocity && !ch.velocities.empty()) {
                 if (Segment* baseSeg = score->tick2segment(Fraction::fromTicks(ch.startTick), false, SegmentType::ChordRest)) {
@@ -1501,6 +1466,76 @@ void MidiRecorder::writeToScore(
         }
     }
 
+    if (regroupRhythms) {
+        Fraction regStart = Fraction::fromTicks(recordingStartTick);
+        Fraction regEnd   = Fraction::fromTicks(clearEndTick);
+        for (int v = 0; v < static_cast<int>(VOICES); ++v) {
+            if (voiceChords[v].empty()) continue;
+            track_idx_t trk = staffIdx * VOICES + v;
+            score->regroupNotesAndRests(regStart, regEnd, trk);
+
+            for (Measure* m = score->tick2measure(regStart); m && m->tick().ticks() < clearEndTick; m = m->nextMeasure()) {
+                int mStart = m->tick().ticks();
+                int mLen   = m->ticks().ticks();
+                int halfBar = mStart + mLen / 2;
+                bool isEvenDuple = ((m->timesig().numerator() == 2 || m->timesig().numerator() == 4)
+                                    && (m->timesig().denominator() == 4 || m->timesig().denominator() == 8));
+                if (!isEvenDuple || mLen < 480) continue;
+
+                Segment* preSeg = m->findSegmentR(SegmentType::ChordRest, Fraction::fromTicks((halfBar - 120) - mStart));
+                if (!preSeg) continue;
+                EngravingItem* preEl = preSeg->element(trk);
+                if (!preEl || !preEl->isChord()) continue;
+                Chord* preChord = toChord(preEl);
+                if (preChord->actualTicks().ticks() != 240) continue;
+
+                struct SplitNoteInfo { int pitch; int tpc1; int tpc2; int userVel; Note* oldEndNote; };
+                std::vector<SplitNoteInfo> notesInfo;
+                for (Note* n : preChord->notes()) {
+                    if (!n) continue;
+                    Note* endN = (n->tieFor() && n->tieFor()->endNote()) ? n->tieFor()->endNote() : nullptr;
+                    notesInfo.push_back({ n->pitch(), n->tpc1(), n->tpc2(), n->userVelocity(), endN });
+                }
+                if (notesInfo.empty()) continue;
+
+                DirectionV stemDir = preChord->stemDirection();
+                NoteVal nvFirst = score->noteVal(notesInfo[0].pitch, staffIdx, true);
+                score->setNoteRest(preSeg, trk, nvFirst, Fraction::fromTicks(120), stemDir);
+
+                Segment* halfSeg = m->getSegment(SegmentType::ChordRest, Fraction::fromTicks(halfBar));
+                if (!halfSeg) continue;
+                score->setNoteRest(halfSeg, trk, nvFirst, Fraction::fromTicks(120), stemDir);
+
+                EngravingItem* el1 = preSeg->element(trk);
+                EngravingItem* el2 = halfSeg->element(trk);
+                if (el1 && el1->isChord() && el2 && el2->isChord()) {
+                    Chord* c1 = toChord(el1);
+                    Chord* c2 = toChord(el2);
+                    for (size_t ni = 1; ni < notesInfo.size(); ++ni) {
+                        NoteVal nvExtra = score->noteVal(notesInfo[ni].pitch, staffIdx, true);
+                        score->addNote(c1, nvExtra);
+                        score->addNote(c2, nvExtra);
+                    }
+                    for (const auto& info : notesInfo) {
+                        Note* n1 = c1->findNote(info.pitch);
+                        Note* n2 = c2->findNote(info.pitch);
+                        if (n1) { n1->setTpc1(info.tpc1); n1->setTpc2(info.tpc2); if (info.userVel > 0) n1->setUserVelocity(info.userVel); }
+                        if (n2) { n2->setTpc1(info.tpc1); n2->setTpc2(info.tpc2); if (info.userVel > 0) n2->setUserVelocity(info.userVel); }
+                        if (n1 && n2) {
+                            Tie* midTie = Factory::createTie(n1);
+                            midTie->setStartNote(n1); midTie->setEndNote(n2); midTie->setTrack(trk);
+                            n1->setTieFor(midTie); n2->setTieBack(midTie); score->undoAddElement(midTie);
+                        }
+                        if (n2 && info.oldEndNote) {
+                            Tie* fwdTie = Factory::createTie(n2);
+                            fwdTie->setStartNote(n2); fwdTie->setEndNote(info.oldEndNote); fwdTie->setTrack(trk);
+                            n2->setTieFor(fwdTie); info.oldEndNote->setTieBack(fwdTie); score->undoAddElement(fwdTie);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 void MidiRecorder::applyPitchSpelling(
     Score* score,
