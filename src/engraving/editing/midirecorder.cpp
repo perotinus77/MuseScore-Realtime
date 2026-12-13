@@ -1586,6 +1586,11 @@ void MidiRecorder::applyPitchSpelling(
                 }
             }
         }
+        // Only borrow harmonic context from other staves when the BASS staff has < 3 notes (e.g. single bass note under RH chord).
+        // A single melodic passing/chromatic note in the treble staff should follow melodic voice-leading rules instead!
+        if (pcs.size() < 3 && noteStaff == startStaffIdx) {
+            return TPC_INVALID;
+        }
         int lookaheadEnd = targetTick + 960;
         if (pcs.size() < 3) {
             for (const auto& se : allSounding) {
