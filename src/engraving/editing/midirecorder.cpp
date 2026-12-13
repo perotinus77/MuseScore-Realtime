@@ -1422,7 +1422,30 @@ void MidiRecorder::writeToScore(
                     descending = (pPitch < prevPitch);
                 }
 
-                int chosenTpc = n->tpc();
+                // If an octave/unison of the same pitch class already exists lower in the exact same Chord,
+            // copy its TPC so octaves (e.g. E2 + E3) never split into diminished octaves (E2 + Fb3).
+            if (Chord* cr = n->chord(); cr && cr->notes().size() > 1) {
+                int myPc = ((pPitch % 12) + 12) % 12;
+                Note* matchingLower = nullptr;
+                for (Note* other : cr->notes()) {
+                    if (other && other != n && other->pitch() < pPitch && (((other->pitch() % 12) + 12) % 12) == myPc) {
+                        matchingLower = other;
+                        break;
+                    }
+                }
+                if (matchingLower) {
+                    int octTpc = matchingLower->tpc();
+                    if (octTpc != n->tpc() && tpcIsValid(octTpc)) {
+                        for (Note* tied = n; tied; tied = (tied->tieFor() && tied->tieFor()->endNote()) ? tied->tieFor()->endNote() : nullptr) {
+                            tied->setTpc1(octTpc);
+                            tied->setTpc2(octTpc);
+                        }
+                    }
+                    continue;
+                }
+            }
+
+            int chosenTpc = n->tpc();
                 bool isStaffAtonal = (n->staff() && n->staff()->keySigEvent(tick).isAtonal());
                 int chordTpc = (spellingMode == ChromaticSpellingMode::NoKeyAtonal || (spellingMode == ChromaticSpellingMode::Auto && isStaffAtonal))
                     ? TPC_INVALID
