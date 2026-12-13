@@ -1659,19 +1659,10 @@ void MidiRecorder::applyPitchSpelling(
         }
         // Only borrow harmonic context from other staves when the BASS staff has < 3 notes (e.g. single bass note under RH chord).
         // A single melodic passing/chromatic note in the treble staff should follow melodic voice-leading rules instead!
-        if (pcs.size() < 3 && noteStaff == startStaffIdx) {
+        // Only borrow harmonic context from other staves when the bass staff has at least 2 distinct pitch classes
+        // (never distort a single bass note or pure bass octave like E2+E3 with a single melody note like Bb4).
+        if (pcs.size() < 2 || (pcs.size() < 3 && noteStaff == startStaffIdx)) {
             return TPC_INVALID;
-        }
-        if (pcs.size() == 1) {
-            if (Measure* octM = score->tick2measure(Fraction::fromTicks(targetTick))) {
-                if (Segment* octS = octM->findSegmentR(SegmentType::ChordRest, Fraction::fromTicks(targetTick - octM->tick().ticks()))) {
-                    for (int v = 0; v < static_cast<int>(VOICES); ++v) {
-                        if (EngravingItem* el = octS->element(noteStaff * VOICES + v); el && el->isChord() && toChord(el)->notes().size() >= 2) {
-                            return TPC_INVALID;
-                        }
-                    }
-                }
-            }
         }
         int lookaheadEnd = targetTick + 960;
         if (pcs.size() < 3) {
@@ -1877,18 +1868,6 @@ void MidiRecorder::applyPitchSpelling(
                     tied->setTpc1(chosenTpc);
                     tied->setTpc2(chosenTpc);
                     tied = (tied->tieFor() && tied->tieFor()->endNote()) ? tied->tieFor()->endNote() : nullptr;
-                }
-            }
-            if (Chord* parentCr = n->chord()) {
-                int myPc = ((n->pitch() % 12) + 12) % 12;
-                int refTpc = parentCr->downNote() ? parentCr->downNote()->tpc() : n->tpc();
-                for (Note* peer : parentCr->notes()) {
-                    if (peer && peer != parentCr->downNote() && (((peer->pitch() % 12) + 12) % 12) == myPc && peer->tpc() != refTpc && tpcIsValid(refTpc)) {
-                        for (Note* tp = peer; tp; tp = (tp->tieFor() && tp->tieFor()->endNote()) ? tp->tieFor()->endNote() : nullptr) {
-                            tp->setTpc1(refTpc);
-                            tp->setTpc2(refTpc);
-                        }
-                    }
                 }
             }
         }
