@@ -1486,6 +1486,7 @@ void MidiRecorder::applyPitchSpelling(
         int startTick;
         int endTick;
         int pitch;
+        staff_idx_t staffIdx;
     };
     std::vector<SoundingEntry> allSounding;
     for (Measure* m = score->tick2measure(Fraction::fromTicks(recordingStartTick));
@@ -1504,7 +1505,7 @@ void MidiRecorder::applyPitchSpelling(
                         int cEnd = sTick + cr->actualTicks().ticks();
                         for (Note* cn : cr->notes()) {
                             if (cn) {
-                                allSounding.push_back({ sTick, cEnd, cn->pitch() });
+                                allSounding.push_back({ sTick, cEnd, cn->pitch(), st });
                             }
                         }
                     }
@@ -1575,15 +1576,25 @@ void MidiRecorder::applyPitchSpelling(
         return minorScore >= majorScore;
     };
 
-    auto verticalChordTpcFor = [&](int targetTick, int targetPitch, Key activeKey) -> int {
+    auto verticalChordTpcFor = [&](int targetTick, int targetPitch, Key activeKey, staff_idx_t noteStaff) -> int {
         std::vector<int> pcs;
-        int lookaheadEnd = targetTick + 960;
         for (const auto& se : allSounding) {
-            if (se.startTick <= targetTick && se.endTick > targetTick) {
-                lookaheadEnd = std::min(lookaheadEnd, se.endTick);
+            if (se.staffIdx == noteStaff && se.startTick <= targetTick && se.endTick > targetTick) {
                 int pc = ((se.pitch % 12) + 12) % 12;
                 if (std::find(pcs.begin(), pcs.end(), pc) == pcs.end()) {
                     pcs.push_back(pc);
+                }
+            }
+        }
+        int lookaheadEnd = targetTick + 960;
+        if (pcs.size() < 3) {
+            for (const auto& se : allSounding) {
+                if (se.startTick <= targetTick && se.endTick > targetTick) {
+                    lookaheadEnd = std::min(lookaheadEnd, se.endTick);
+                    int pc = ((se.pitch % 12) + 12) % 12;
+                    if (std::find(pcs.begin(), pcs.end(), pc) == pcs.end()) {
+                        pcs.push_back(pc);
+                    }
                 }
             }
         }
@@ -1747,7 +1758,7 @@ void MidiRecorder::applyPitchSpelling(
             bool isStaffAtonal = (n->staff() && n->staff()->keySigEvent(tick).isAtonal());
             int chordTpc = (spellingMode == ChromaticSpellingMode::NoKeyAtonal || (spellingMode == ChromaticSpellingMode::Auto && isStaffAtonal))
                 ? TPC_INVALID
-                : verticalChordTpcFor(tick.ticks(), pPitch, key);
+                : verticalChordTpcFor(tick.ticks(), pPitch, key, n->staffIdx());
             if (chordTpc != TPC_INVALID) {
                 chosenTpc = chordTpc;
             } else if (spellingMode == ChromaticSpellingMode::NoKeyAtonal
