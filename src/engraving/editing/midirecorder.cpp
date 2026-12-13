@@ -1060,7 +1060,43 @@ void MidiRecorder::writeToScore(
             if (isDrumStaff && !voiceChords[1].empty()) {
                 stemDir = (v == 0) ? DirectionV::UP : DirectionV::DOWN;
             }
-            score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), stemDir);
+            // Split 16th-offset syncopations across the half-bar midpoint (e.g. beat 2 in 2/4 or beat 3 in 4/4)
+            // so an eighth note crossing the middle of the bar becomes two tied 16th notes!
+            Measure* syncM = score->tick2measure(Fraction::fromTicks(ch.startTick));
+            int mStartTick = syncM ? syncM->tick().ticks() : ch.startTick;
+            int mLenTicks  = syncM ? syncM->ticks().ticks() : 1920;
+            int halfBarTick = mStartTick + mLenTicks / 2;
+            bool isEvenDupleBar = (syncM && (syncM->timesig().numerator() == 2 || syncM->timesig().numerator() == 4)
+                                   && (syncM->timesig().denominator() == 4 || syncM->timesig().denominator() == 8));
+            bool isSixteenthSyncopation = (((ch.startTick - mStartTick) % 240) != 0);
+            if (isEvenDupleBar && isSixteenthSyncopation
+                && ch.startTick > mStartTick && ch.startTick < halfBarTick
+                && ch.startTick + safeDuration > halfBarTick
+                && ch.startTick + safeDuration <= mStartTick + mLenTicks) {
+                int part1 = halfBarTick - ch.startTick;
+                int part2 = safeDuration - part1;
+                score->setNoteRest(seg, track, nv0, Fraction::fromTicks(part1), stemDir);
+                if (Segment* halfSeg = syncM->getSegment(SegmentType::ChordRest, Fraction::fromTicks(halfBarTick))) {
+                    score->setNoteRest(halfSeg, track, nv0, Fraction::fromTicks(part2), stemDir);
+                    EngravingItem* el1 = seg->element(track);
+                    EngravingItem* el2 = halfSeg->element(track);
+                    if (el1 && el1->isChord() && el2 && el2->isChord()) {
+                        Note* n1 = toChord(el1)->upNote();
+                        Note* n2 = toChord(el2)->upNote();
+                        if (n1 && n2) {
+                            Tie* midTie = Factory::createTie(n1);
+                            midTie->setStartNote(n1);
+                            midTie->setEndNote(n2);
+                            midTie->setTrack(track);
+                            n1->setTieFor(midTie);
+                            n2->setTieBack(midTie);
+                            score->undoAddElement(midTie);
+                        }
+                    }
+                }
+            } else {
+                score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), stemDir);
+            }
 
             if (preserveVelocity && !ch.velocities.empty()) {
                 if (Segment* baseSeg = score->tick2segment(Fraction::fromTicks(ch.startTick), false, SegmentType::ChordRest)) {
