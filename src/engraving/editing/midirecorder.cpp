@@ -1662,6 +1662,17 @@ void MidiRecorder::applyPitchSpelling(
         if (pcs.size() < 3 && noteStaff == startStaffIdx) {
             return TPC_INVALID;
         }
+        if (pcs.size() == 1) {
+            if (Measure* octM = score->tick2measure(Fraction::fromTicks(targetTick))) {
+                if (Segment* octS = octM->findSegmentR(SegmentType::ChordRest, Fraction::fromTicks(targetTick - octM->tick().ticks()))) {
+                    for (int v = 0; v < static_cast<int>(VOICES); ++v) {
+                        if (EngravingItem* el = octS->element(noteStaff * VOICES + v); el && el->isChord() && toChord(el)->notes().size() >= 2) {
+                            return TPC_INVALID;
+                        }
+                    }
+                }
+            }
+        }
         int lookaheadEnd = targetTick + 960;
         if (pcs.size() < 3) {
             for (const auto& se : allSounding) {
@@ -1866,6 +1877,18 @@ void MidiRecorder::applyPitchSpelling(
                     tied->setTpc1(chosenTpc);
                     tied->setTpc2(chosenTpc);
                     tied = (tied->tieFor() && tied->tieFor()->endNote()) ? tied->tieFor()->endNote() : nullptr;
+                }
+            }
+            if (Chord* parentCr = n->chord()) {
+                int myPc = ((n->pitch() % 12) + 12) % 12;
+                int refTpc = parentCr->downNote() ? parentCr->downNote()->tpc() : n->tpc();
+                for (Note* peer : parentCr->notes()) {
+                    if (peer && peer != parentCr->downNote() && (((peer->pitch() % 12) + 12) % 12) == myPc && peer->tpc() != refTpc && tpcIsValid(refTpc)) {
+                        for (Note* tp = peer; tp; tp = (tp->tieFor() && tp->tieFor()->endNote()) ? tp->tieFor()->endNote() : nullptr) {
+                            tp->setTpc1(refTpc);
+                            tp->setTpc2(refTpc);
+                        }
+                    }
                 }
             }
         }
