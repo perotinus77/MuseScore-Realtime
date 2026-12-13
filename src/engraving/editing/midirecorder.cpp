@@ -1668,6 +1668,11 @@ void MidiRecorder::applyPitchSpelling(
                 if (pc == targetPc) continue;
                 int sT = clampEnharmonic(pitch2tpc(60 + pc, Key::C, Prefer::SHARPS), false);
                 int fT = clampEnharmonic(pitch2tpc(60 + pc, Key::C, Prefer::FLATS), false);
+                if (pc == 11 && std::abs(7 - candTpc) < std::abs(fT - candTpc)) {
+                    fT = 7;
+                } else if (pc == 4 && std::abs(6 - candTpc) < std::abs(fT - candTpc)) {
+                    fT = 6;
+                }
                 int bestOther = (std::abs(sT - candTpc) <= std::abs(fT - candTpc)) ? sT : fT;
                 minTpc = std::min(minTpc, bestOther);
                 maxTpc = std::max(maxTpc, bestOther);
