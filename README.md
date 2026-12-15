@@ -4,6 +4,7 @@
 [![DOI](https://zenodo.org/badge/github/1474304151.svg)](https://doi.org/10.5281/zenodo.25121776)
 
 > **AI-Assisted Software:** This application was developed with the assistance of Artificial Intelligence (AI).
+
 An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MIDI recording** directly onto the score with intelligent post-recording quantization, polyphonic voice separation, drumkit voicing, and swing-to-straight notation conversion.
 
 🔗 **Download pre-built binaries (Windows `.msi` & Portable `.paf.exe`, macOS `.dmg`, Linux `.AppImage`):**  
