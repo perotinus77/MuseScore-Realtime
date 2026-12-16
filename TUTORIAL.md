@@ -45,12 +45,18 @@
 3. Set **Smallest note value** to **`Eighth note (1/8)`**, leave **Allow triplets** unchecked, check **Swing input → straight notation**, and click **Apply & Write Notes**.
 
 ### Scenario 5: Recording Drumkit Parts (Automatic 2-Voice Separation)
-*Ideal for electronic drumkits or MIDI keyboard finger-drumming.*
+*Ideal for electronic drumkits, MIDI pad controllers, or finger-drumming (including custom Drumset maps).*
 1. Add a **Drumset** instrument, click the starting measure, press **`Shift + R`**, play your groove, and press **`Space`**.
-2. **Voice mode** automatically defaults to **`Auto polyphony`** for drum staves:
-   - **Voice 1 (stems up):** Hi-hat, ride, crash, and cymbals.
-   - **Voice 2 (stems down):** Bass drum (kick), snare, toms, and pedal hi-hat.
+2. **Voice mode** automatically defaults to **`Auto polyphony`** for drum staves and follows the active **`Drumset`** voice map:
+   - **Voice 1 (stems up):** Hands — hi-hat, ride, crash, snare, toms, and percussion.
+   - **Voice 2 (stems down):** Feet — bass drum (kick) and pedal hi-hat.
 3. *(Optional)* Check **Preserve recorded MIDI velocity** and click **Apply & Write Notes** (**`Enter`**).
+
+### Scenario 6: Tweaking Settings After Recording (`Ctrl + Z` Re-Quantize)
+*Adjust your hand split point, rhythmic grid, or chromatic spelling without re-playing your take.*
+1. After clicking **Apply & Write Notes**, press **`Ctrl + Z` (Undo)** (or click the **Undo** toolbar button).
+2. The written notes are removed and the **MIDI Quantization Settings** dialog reopens automatically with your original MIDI take.
+3. Adjust any setting (such as **Hand split point** or **Smallest note value**) and click **Apply & Write Notes** again—or click **Cancel / Discard Take** (**`Esc`**) to completely erase the take.
 
 ---
 ---
@@ -96,9 +102,15 @@
 3. Ustaw **Smallest note value** na **`Eighth note (1/8)`**, zostaw **Allow triplets** odznaczone, zaznacz **Swing input → straight notation** i kliknij **Apply & Write Notes**.
 
 ### Scenariusz 5: Zapis perkusji (Drumkit — automatyczny podział na 2 głosy)
-*Idealny do elektronicznych zestawów perkusyjnych oraz gry palcami na klawiaturze MIDI.*
+*Idealny do elektronicznych zestawów perkusyjnych, padów MIDI oraz gry palcami (w tym z własnymi mapami Drumset).*
 1. Dodaj instrument **Zestaw perkusyjny (Drumset)**, kliknij takt początkowy, naciśnij **`Shift + R`**, zagraj rytm i naciśnij **`Spację`**.
-2. **Voice mode** domyślnie ustawia **`Auto polyphony`** dla pięciolinii perkusyjnej:
-   - **Głos 1 (ogonki w górę):** Hi-hat, talerze ride, crash.
-   - **Głos 2 (ogonki w dół):** Stopa (kick), werbel, tomy oraz hi-hat nożny.
+2. **Voice mode** domyślnie ustawia **`Auto polyphony`** dla pięciolinii perkusyjnej i pobiera przypisanie głosów bezpośrednio z aktywnego **`Drumset`**:
+   - **Głos 1 (ogonki w górę):** Ręce — hi-hat, talerze ride/crash, werbel, tomy i perkusjonalia.
+   - **Głos 2 (ogonki w dół):** Nogi — stopa (kick) oraz hi-hat nożny (pedal hi-hat).
 3. *(Opcjonalnie)* Zaznacz **Preserve recorded MIDI velocity** i kliknij **Apply & Write Notes** (**`Enter`**).
+
+### Scenariusz 6: Poprawianie parametrów po zapisie (`Ctrl + Z` — powrót do kwantyzacji)
+*Zmień punkt podziału rąk, siatkę rytmiczną lub pisownię chromatyczną bez ponownego nagrywania.*
+1. Po kliknięciu **Apply & Write Notes** naciśnij **`Ctrl + Z` (Cofnij / Undo)** (lub ikonę Cofnij na pasku narzędzi).
+2. Wpisane nuty znikną z partytury, a okno **MIDI Quantization Settings** otworzy się ponownie z Twoim oryginalnym nagraniem MIDI.
+3. Popraw wybrane ustawienie (np. **Hand split point** lub **Smallest note value**) i kliknij ponownie **Apply & Write Notes** — albo kliknij **Cancel / Discard Take** (**`Esc`**), aby całkowicie usunąć nagranie.

@@ -34,14 +34,15 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
   - Optionally retains per-note incoming MIDI `velocity` (`1–127`) on created `Note` elements for SoundFont playback and DAW MIDI export.
 - **Smart Dynamics & Accents from Velocity (Optional):**
   - Automatically places clean phrase dynamics (**`p`**, **`mf`**, **`f`**) using phrase-background estimation and 3-note stability, while marking isolated loud hits (including accented phrase openings) with articulation accents (**`>`**) — ideal for **Muse Sounds** playback.
-- **Dedicated 2-Voice Drumkit Separation:**
-  - Automatically defaults to **Auto polyphony** on drum staves: cymbals & hi-hats are placed in **Voice 1** (stems up), while kick, snare, toms, and pedal hi-hat go into **Voice 2** (stems down), with percussive note durations snapped to clean beat-aligned binary values (`1/16`, `1/8`, `1/4`).
+- **Dedicated 2-Voice Drumkit Separation (`Drumset`-Aware):**
+  - Automatically defaults to **Auto polyphony** on drum staves and reads voice assignments directly from the active **`Drumset`** map (including custom user drum maps and MIDI pad controllers): hands (hi-hats, cymbals, snare, toms, percussion) are placed in **Voice 1** (stems up), while feet (kick drums, pedal hi-hat) go into **Voice 2** (stems down), with short 16th-note impulses cleanly extended within each beat to avoid cluttered 16th rests.
 - **Multi-Voice & Overdub Modes:**
   - **Chords only (1 voice per staff)** (default for pitched instruments), **Auto polyphony**, **Overdub into Voice 2 (keep Voice 1)**, and **Overdub into Voice 3 (keep Voices 1 & 2)**.
 - **Smart Chromatic & Harmonic Pitch Spelling (`Auto` / `Major` / `Minor` / `No Key / Atonal`):**
   - Selectable directly in the quantization dialog (remembered across recordings), combining irregular chromatic scale voice-leading, cross-staff tertian chord spelling, tritone-substitute detection, and automatic atonal (`No Key`) handling.
-- **Grand Staff Hand Split & Audio Latency Compensation:**
-  - Optional configurable split point (`No split (active staff only)` by default, or `C3`–`C5`) for two-hand piano recording, automatic audio buffer latency detection, automatic **Regroup rhythms** (clean beaming & ties across beats), and single-step atomic **`Ctrl + Z`** Undo.
+- **Grand Staff Hand Split, Audio Latency Compensation & Non-Destructive Undo Re-Quantization:**
+  - Optional configurable split point (`No split (active staff only)` by default, or `C3`–`C5`) for two-hand piano recording, automatic audio buffer latency detection, and automatic **Regroup rhythms** (clean beaming & ties across beats).
+  - Pressing **`Ctrl + Z` (Undo)** after applying a take removes the written notes and automatically reopens the **MIDI Quantization Settings** dialog with your original raw MIDI capture so you can tweak the split point, grid, or spelling—or click **Cancel / Discard Take** to erase it completely.
 
 ---
 
@@ -54,6 +55,8 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
   - **No Key / Atonal Mode:** Automatically activates on atonal key signatures (or when selected manually) to spell ascending chromatic motion with sharps and descending chromatic motion with flats.
 - **Fixed macOS crash at score end:** Recording now safely auto-stops just before the end of the last measure and defers quantization dialog opening out of the audio/playback callback thread.
 - **Fixed `Undo` / `Redo` (`Ctrl+Z` / `Ctrl+Y`) with triplets & empty measures:** All tuplet slots and measure rests now use full undo-aware engraving commands, eliminating duplicate rests on `Undo` and missing notes on `Redo`.
+- **Reopen Quantization Dialog on `Undo` (`Ctrl + Z`):** Pressing **`Ctrl + Z`** after **Apply & Write Notes** now reopens the quantization dialog with the raw MIDI take intact (with a **Cancel / Discard Take** button to fully discard it).
+- **`Drumset`-Aligned 2-Voice Percussion & Cleaner 16th Grouping:** Drum voice separation now follows the active instrument's **`Drumset`** definition (hands in Voice 1, feet in Voice 2) and extends isolated 16th hits within each beat instead of leaving `16th note + 16th rest` clutter.
 - **Added optional Smart Dynamics (`p` / `mf` / `f`) & Accents (`>`)** plus **Swing input → straight notation** and **Preserve recorded MIDI velocity**.
 
 ## 📥 Installation
