@@ -285,9 +285,17 @@ StyledDialogView {
             Layout.fillWidth: true
             Layout.topMargin: 6
             Layout.alignment: Qt.AlignRight | Qt.AlignBottom
-            buttons: [ ButtonBoxModel.Cancel ]
             navigationPanel.section: root.navigationSection
             navigationPanel.order: 2
+
+            FlatButton {
+                text: qsTrc("notation", "Cancel / Discard Take")
+                buttonRole: ButtonBoxModel.RejectRole
+                buttonId: ButtonBoxModel.Cancel
+                onClicked: {
+                    root.reject()
+                }
+            }
 
             FlatButton {
                 text: qsTrc("notation", "Apply & Write Notes")

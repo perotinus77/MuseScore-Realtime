@@ -40,6 +40,7 @@
 #include "engraving/dom/noteval.h"
 #include "engraving/dom/score.h"
 #include "engraving/dom/segment.h"
+#include "engraving/dom/drumset.h"
 
 namespace mu::engraving {
 
@@ -50,7 +51,8 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
     bool allowTriplets,
     VoiceSeparationMode voiceMode,
     bool isDrumStaff,
-    bool deSwing)
+    bool deSwing,
+    const Drumset* drumset)
 {
     std::vector<QuantizedChord> result;
     if (rawNotes.empty() || gridTicks <= 0) {
@@ -570,44 +572,39 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         }
     }
 
-    // Dedicated 2-voice drumkit separation in AutoPolyphony:
-    // Voice 0 (stems up): cymbals/hi-hats; Voice 1 (stems down): kick, snare, toms, pedal hi-hat
+    // Dedicated 2-voice drumkit separation in AutoPolyphony matching MuseScore Studio's Drumset standard:
+    // Voice 0 (stems up): hands (hi-hats, cymbals, snare, toms, percussion)
+    // Voice 1 (stems down): feet (kick drums 35/36, pedal hi-hat 44)
     if (isDrumStaff && voiceMode == VoiceSeparationMode::AutoPolyphony) {
-        auto isDrumCymbal = [](int pitch) {
-            return pitch == 42 || pitch == 46 || (pitch >= 49 && pitch <= 59);
+        auto resolveDrumVoice = [&](int pitch) -> int {
+            if (drumset && drumset->isValid(pitch)) {
+                int v = drumset->voice(pitch);
+                return (v >= 0 && v < static_cast<int>(VOICES)) ? v : 0;
+            }
+            return (pitch == 35 || pitch == 36 || pitch == 44) ? 1 : 0;
         };
         std::vector<QuantizedChord> drumChords;
-        bool hasCymbalVoice = false;
+        std::set<int> usedVoices;
         for (const auto& ch : groupedChords) {
-            std::vector<int> upperPitches;
-            std::vector<int> lowerPitches;
+            std::map<int, std::vector<int>> voicePitches;
             for (int p : ch.pitches) {
-                if (isDrumCymbal(p)) {
-                    upperPitches.push_back(p);
-                } else {
-                    lowerPitches.push_back(p);
-                }
+                int v = resolveDrumVoice(p);
+                voicePitches[v].push_back(p);
+                usedVoices.insert(v);
             }
-            if (!upperPitches.empty()) {
-                hasCymbalVoice = true;
-                QuantizedChord c0 = ch;
-                c0.voice = 0;
-                c0.pitches = upperPitches;
-                drumChords.push_back(c0);
-            }
-            if (!lowerPitches.empty()) {
-                QuantizedChord c1 = ch;
-                c1.voice = 1;
-                c1.pitches = lowerPitches;
-                drumChords.push_back(c1);
+            for (auto& kv : voicePitches) {
+                QuantizedChord cv = ch;
+                cv.voice = kv.first;
+                cv.pitches = std::move(kv.second);
+                drumChords.push_back(std::move(cv));
             }
         }
-        if (!hasCymbalVoice) {
-            for (auto& c : drumChords) {
-                c.voice = 0;
+        if (usedVoices.size() <= 1) {
+            for (auto& ch : drumChords) {
+                ch.voice = 0;
             }
         }
-        // Merge chords with identical startTick and voice, and trim overlaps within each voice
+        // Merge chords with identical startTick and voice
         std::sort(drumChords.begin(), drumChords.end(), [](const QuantizedChord& a, const QuantizedChord& b) {
             if (a.voice != b.voice) return a.voice < b.voice;
             return a.startTick < b.startTick;
@@ -625,31 +622,49 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
                 mergedDrums.push_back(ch);
             }
         }
-        // Percussion impulse-duration optimization:
-        // Drum/cymbal hits are percussive impulses; extend short hits up to the next hit in the same voice
-        // (up to a quarter note = 480 ticks) and ensure isolated hits are at least an eighth note (240 ticks)
-        // so 16th note + 16th rest never appears.
+        // Percussion duration rule:
+        // Keep a 16th note (120 ticks) ONLY if another note follows immediately on the next 16th in the same voice,
+        // or if it is the final 16th of a quarter-note beat (offset 360). Otherwise extend to the next note in the same beat
+        // (or to the end of the current quarter-note beat) so 16th note + 16th rest never clutters the score.
         for (size_t k = 0; k < mergedDrums.size(); ++k) {
-            int barEnd = ((mergedDrums[k].startTick / measureTicks) + 1) * measureTicks;
-            int maxAllowedInBar = std::max(gridTicks, barEnd - mergedDrums[k].startTick);
-            int gapToNext = maxAllowedInBar;
+            int start = mergedDrums[k].startTick;
+            int barEnd = ((start / measureTicks) + 1) * measureTicks;
+            int beatStart = (start / 480) * 480;
+            int beatEnd = std::min(barEnd, beatStart + 480);
+            int maxInBeat = std::max(gridTicks, beatEnd - start);
+            int maxInBar = std::max(gridTicks, barEnd - start);
+            int gapToNext = maxInBar;
             if (k + 1 < mergedDrums.size() && mergedDrums[k].voice == mergedDrums[k + 1].voice) {
-                gapToNext = std::min(maxAllowedInBar, std::max(gridTicks, mergedDrums[k + 1].startTick - mergedDrums[k].startTick));
+                gapToNext = std::min(maxInBar, std::max(gridTicks, mergedDrums[k + 1].startTick - start));
             }
-            // Only extend percussive hits to clean binary values (120, 240, 480) that align with the beat grid:
-            // - Hits on quarter-note beats (startTick % 480 == 0): 480 if gap>=480, 240 if gap>=240, else 120
-            // - Hits on eighth-note beats (startTick % 240 == 0): 240 if gap>=240, else 120
-            // - Off-beat 16th hits (startTick % 240 != 0): always 120 so they resolve cleanly to the next eighth-note boundary
-            if (mergedDrums[k].startTick % 160 == 0 && mergedDrums[k].startTick % 480 != 0) {
-                mergedDrums[k].durationTicks = (gapToNext >= 320 && (mergedDrums[k].startTick % 480 == 160)) ? 320 : 160;
-            } else if (mergedDrums[k].startTick % 480 == 0) {
-                if (gapToNext == 160 || gapToNext == 320) mergedDrums[k].durationTicks = gapToNext;
-                else if (gapToNext >= 480) mergedDrums[k].durationTicks = 480;
-                else if (gapToNext >= 240) mergedDrums[k].durationTicks = 240;
-                else mergedDrums[k].durationTicks = 120;
-            } else if (mergedDrums[k].startTick % 240 == 0) {
-                mergedDrums[k].durationTicks = (gapToNext >= 240) ? 240 : 120;
+            int beatOffset = start % 480;
+            if (beatOffset == 160 || beatOffset == 320) {
+                // Triplet subdivision
+                mergedDrums[k].durationTicks = (beatOffset == 160 && gapToNext >= 320) ? 320 : 160;
+            } else if (beatOffset == 0) {
+                if (gapToNext == 160 || gapToNext == 320) {
+                    mergedDrums[k].durationTicks = gapToNext;
+                } else if (gapToNext >= 480 && maxInBeat >= 480) {
+                    mergedDrums[k].durationTicks = 480;
+                } else if (gapToNext >= 240 && maxInBeat >= 240) {
+                    mergedDrums[k].durationTicks = 240;
+                } else {
+                    mergedDrums[k].durationTicks = 120;
+                }
+            } else if (beatOffset == 120) {
+                if (gapToNext >= 240 && maxInBeat >= 240) {
+                    mergedDrums[k].durationTicks = 240;
+                } else {
+                    mergedDrums[k].durationTicks = 120;
+                }
+            } else if (beatOffset == 240) {
+                if (gapToNext >= 240 && maxInBeat >= 240) {
+                    mergedDrums[k].durationTicks = 240;
+                } else {
+                    mergedDrums[k].durationTicks = 120;
+                }
             } else {
+                // beatOffset == 360 (final 16th of the beat)
                 mergedDrums[k].durationTicks = 120;
             }
         }
@@ -840,7 +855,7 @@ void MidiRecorder::writeToScore(
                 std::vector<int> candidates = (beatDenom >= 8)
                     ? std::vector<int>{ 240, 160, 120, 60 }
                     : std::vector<int>{ 1920, 960, 480, 240, 160, 120, 60 };
-                if ((rel % 480 != 0 && rel % 160 == 0) || (rem % 480 != 0 && rem % 160 == 0)) {
+                if (rem % 120 != 0 && rem % 160 == 0) {
                     candidates = { 160 };
                 }
                 int step = 0;

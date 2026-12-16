@@ -93,6 +93,7 @@ private:
     void stopRealtime();
 
     void doRealtimeAdvance();
+    void openQuantizeDialogForCurrentTake();
     void doExtendCurrentNote();
 
     NoteInputMethod noteInputMethod() const;
@@ -132,6 +133,13 @@ private:
     double m_lastPlaybackSecs = 0.0;
     double m_recordBasePlaybackSecs = 0.0;
     QElapsedTimer m_recordElapsedTimer;
+
+    bool m_hasLastTake = false;
+    std::vector<mu::engraving::RecordedNote> m_lastTakeNotes;
+    int m_lastTakeStartTick = 0;
+    mu::engraving::staff_idx_t m_lastTakeStaffIdx = 0;
+    int m_lastTakeMeasureTicks = 1920;
+    size_t m_lastTakeUndoIdx = 0;
 
     struct PlayingNote {
         bool isPreview = false;

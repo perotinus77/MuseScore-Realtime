@@ -33,6 +33,7 @@ namespace mu::engraving {
 class Score;
 class Chord;
 class Segment;
+class Drumset;
 
 struct RecordedNote {
     int pitch = 60;
@@ -77,7 +78,8 @@ public:
         bool allowTriplets = false,
         VoiceSeparationMode voiceMode = VoiceSeparationMode::AutoPolyphony,
         bool isDrumStaff = false,
-        bool deSwing = false);
+        bool deSwing = false,
+        const Drumset* drumset = nullptr);
 
     static void writeToScore(
         Score* score,

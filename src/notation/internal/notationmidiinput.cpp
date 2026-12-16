@@ -77,6 +77,25 @@ NotationMidiInput::NotationMidiInput(IGetScore* getScore, INotationInteractionPt
     m_realtimeTimer.setTimerType(Qt::PreciseTimer);
     QObject::connect(&m_realtimeTimer, &QTimer::timeout, [this]() { doRealtimeAdvance(); });
 
+    if (m_undoStack) {
+        m_undoStack->undoRedoNotification().onNotify(this, [this]() {
+            if (!m_hasLastTake || !m_undoStack || m_recordState != RecordingModeState::Inactive) {
+                return;
+            }
+            if (m_undoStack->currentStateIndex() == m_lastTakeUndoIdx && m_undoStack->canRedo()) {
+                m_recordedNotes = m_lastTakeNotes;
+                m_recordingStartTick = m_lastTakeStartTick;
+                m_recordingStaffIdx = m_lastTakeStaffIdx;
+                m_pendingMeasureTicks = m_lastTakeMeasureTicks;
+                QTimer::singleShot(0, [this]() {
+                    if (m_hasLastTake && !m_recordedNotes.empty()) {
+                        openQuantizeDialogForCurrentTake();
+                    }
+                });
+            }
+        });
+    }
+
     m_extendNoteTimer.setTimerType(Qt::PreciseTimer);
     m_extendNoteTimer.setSingleShot(true);
     QObject::connect(&m_extendNoteTimer, &QTimer::timeout, [this]() { doExtendCurrentNote(); });
@@ -650,6 +669,8 @@ void NotationMidiInput::armRecording()
     if (m_recordState != RecordingModeState::Inactive) {
         return;
     }
+    m_hasLastTake = false;
+    m_lastTakeNotes.clear();
     m_recordedNotes.clear();
     m_recordingActiveNotes.clear();
     m_playingNotes.clear();
@@ -802,10 +823,29 @@ void NotationMidiInput::stopRecording()
     }
 
     if (prevState == RecordingModeState::Recording && sc && !m_recordedNotes.empty()) {
-
         if (playbackController()->isPlaying()) {
             dispatcher()->dispatch("play");
         }
+        openQuantizeDialogForCurrentTake();
+        return;
+    }
+
+    if (m_shouldDisableCountIn && configuration()->isCountInEnabled()) {
+        dispatcher()->dispatch("countin");
+    }
+    m_shouldDisableCountIn = false;
+    if (m_shouldDisableMetronome) {
+        disableMetronome();
+        m_shouldDisableMetronome = false;
+    }
+}
+
+void NotationMidiInput::openQuantizeDialogForCurrentTake()
+{
+    Score* sc = score();
+    if (!sc || m_recordedNotes.empty()) {
+        return;
+    }
 
         int measureTicks = 1920;
         Measure* startMeasure = sc->tick2measure(Fraction::fromTicks(m_recordingStartTick));
@@ -857,21 +897,12 @@ void NotationMidiInput::stopRecording()
         req.tonalityModeIndex = s_lastTonalityModeIndex;
 
         m_quantizeDialogChannel.send(req);
-        return;
-    }
-
-    if (m_shouldDisableCountIn && configuration()->isCountInEnabled()) {
-        dispatcher()->dispatch("countin");
-    }
-    m_shouldDisableCountIn = false;
-    if (m_shouldDisableMetronome) {
-        disableMetronome();
-        m_shouldDisableMetronome = false;
-    }
 }
 
 void NotationMidiInput::cancelQuantization()
 {
+    m_hasLastTake = false;
+    m_lastTakeNotes.clear();
     m_recordedNotes.clear();
     m_playingNotes.clear();
     if (m_shouldDisableCountIn && configuration()->isCountInEnabled()) {
@@ -956,6 +987,7 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
 
         const bool isGrandStaff = isPartMultiStaff;
 
+        const size_t undoIdxBeforeWrite = m_undoStack ? m_undoStack->currentStateIndex() : 0;
         sc->startCmd(TranslatableString("undoableAction", "Record MIDI in real time"));
 
         if (isGrandStaff && recPart && splitPitch >= 0) {
@@ -983,8 +1015,11 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
             }
         } else {
             const bool isDrumStaff = (recStaffObj && recStaffObj->isDrumStaff(Fraction::fromTicks(m_recordingStartTick)));
+            const mu::engraving::Drumset* activeDrumset = (isDrumStaff && recPart)
+                ? recPart->instrument(Fraction::fromTicks(m_recordingStartTick))->drumset()
+                : nullptr;
             std::vector<mu::engraving::QuantizedChord> chords =
-                mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets, voiceMode, isDrumStaff, deSwing);
+                mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets, voiceMode, isDrumStaff, deSwing, activeDrumset);
             mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords, isDrumStaff, preserveVelocity, generateDynamics, spellingMode, regroupRhythms);
         }
         size_t measuresBefore = sc->nmeasures();
@@ -1002,6 +1037,15 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
         }
 
         sc->endCmd();
+        if (m_undoStack && m_undoStack->currentStateIndex() == undoIdxBeforeWrite + 1) {
+            m_hasLastTake = true;
+            m_lastTakeNotes = m_recordedNotes;
+            m_lastTakeStartTick = m_recordingStartTick;
+            m_lastTakeStaffIdx = m_recordingStaffIdx;
+            m_lastTakeMeasureTicks = measureTicks;
+            m_lastTakeUndoIdx = undoIdxBeforeWrite;
+        }
+        m_recordedNotes.clear();
         if (sc->nmeasures() > measuresBefore) {
             sc->setLayoutAll();
         } else {
