@@ -24,6 +24,8 @@
 
 #include "settings.h"
 
+#include <QFileInfo>
+
 using namespace muse::musesampler;
 
 static const muse::Settings::Key USE_LEGACY_AUDITION("musesampler", "museSampler/useLegacyAudition");
@@ -58,7 +60,22 @@ muse::io::path_t MuseSamplerConfiguration::defaultLibraryPath() const
 #else
 muse::io::path_t MuseSamplerConfiguration::defaultLibraryPath() const
 {
-    return globalConfig()->genericDataPath() + "/MuseSampler/lib/MuseSamplerCoreLib.dll";
+    const io::path_t localPath = globalConfig()->genericDataPath() + "/MuseSampler/lib/MuseSamplerCoreLib.dll";
+    const std::vector<io::path_t> candidates = {
+        localPath,
+        globalConfig()->genericDataPath() + "/MuseHub/MuseSampler/lib/MuseSamplerCoreLib.dll",
+        io::path_t("C:/ProgramData/MuseHub/MuseSampler/lib/MuseSamplerCoreLib.dll"),
+        io::path_t("C:/ProgramData/MuseSampler/lib/MuseSamplerCoreLib.dll"),
+        io::path_t("C:/Program Files/MuseHub/MuseSampler/lib/MuseSamplerCoreLib.dll"),
+    };
+
+    for (const io::path_t& candidate : candidates) {
+        if (QFileInfo::exists(candidate.toQString())) {
+            return candidate;
+        }
+    }
+
+    return localPath;
 }
 
 #endif
