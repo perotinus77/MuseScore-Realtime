@@ -622,6 +622,140 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
                 mergedDrums.push_back(ch);
             }
         }
+        // Polyrhythm 3:2 separation for ANY two hand percussion instruments (e.g. Ride vs Snare, Tom vs Snare):
+        // Group hits by MIDI pitch within each measure in Voice 0; if a triplet subdivision exists and one pitch
+        // plays a duple pattern (<= 2 hits/beat) against another pitch playing triplets (3 hits/beat), move the
+        // duple pitch(es) into Voice 1 so 3:2 notates cleanly for any drum/cymbal combination.
+        std::set<int> barsInDrums;
+        for (const auto& ch : mergedDrums) {
+            barsInDrums.insert((ch.startTick / measureTicks) * measureTicks);
+        }
+        std::vector<QuantizedChord> polyMovedToV1;
+        bool didMovePoly = false;
+        for (int barStart : barsInDrums) {
+            bool hasTriplet = false;
+            std::map<int, std::map<int, int>> pitchBeatCounts;
+            for (const auto& ch : mergedDrums) {
+                if (ch.voice != 0 || ch.startTick < barStart || ch.startTick >= barStart + measureTicks) continue;
+                int bStart = (ch.startTick / 480) * 480;
+                int off = ch.startTick - bStart;
+                if (off == 160 || off == 320) hasTriplet = true;
+                for (int pt : ch.pitches) {
+                    pitchBeatCounts[pt][bStart]++;
+                }
+            }
+            if (!hasTriplet || pitchBeatCounts.size() < 2) continue;
+
+            std::map<int, int> maxPerBeatByPitch;
+            int overallMax = 0, overallMin = 99;
+            for (const auto& kv : pitchBeatCounts) {
+                int m = 0;
+                for (const auto& bkv : kv.second) {
+                    m = std::max(m, bkv.second);
+                }
+                maxPerBeatByPitch[kv.first] = m;
+                overallMax = std::max(overallMax, m);
+                overallMin = std::min(overallMin, m);
+            }
+
+            if ((overallMax >= 3 && overallMin <= 2) || (overallMax == 2 && overallMin == 2)) {
+                int tripletPitch = -1;
+                if (overallMax == 2) {
+                    // Pick the pitch that actually lands on 160/320 triplet subdivisions as the Voice 0 triplet leader
+                    for (const auto& ch : mergedDrums) {
+                        if (ch.voice != 0 || ch.startTick < barStart || ch.startTick >= barStart + measureTicks) continue;
+                        int off = ch.startTick % 480;
+                        if ((off == 160 || off == 320) && !ch.pitches.empty()) {
+                            tripletPitch = ch.pitches[0];
+                            break;
+                        }
+                    }
+                }
+                std::set<int> pitchesToMove;
+                for (const auto& kv : maxPerBeatByPitch) {
+                    if (overallMax >= 3) {
+                        if (kv.second <= 2) pitchesToMove.insert(kv.first);
+                    } else if (kv.first != tripletPitch) {
+                        pitchesToMove.insert(kv.first);
+                    }
+                }
+                if (!pitchesToMove.empty()) {
+                    didMovePoly = true;
+                    for (auto& ch : mergedDrums) {
+                        if (ch.voice != 0 || ch.startTick < barStart || ch.startTick >= barStart + measureTicks) continue;
+                        std::vector<int> keepV0, moveV1;
+                        for (int pt : ch.pitches) {
+                            if (pitchesToMove.count(pt)) moveV1.push_back(pt);
+                            else keepV0.push_back(pt);
+                        }
+                        ch.pitches = keepV0;
+                        if (!moveV1.empty()) {
+                            QuantizedChord c1 = ch;
+                            c1.voice = 1;
+                            c1.pitches = moveV1;
+                            polyMovedToV1.push_back(c1);
+                        }
+                    }
+                }
+            }
+        }
+        if (didMovePoly) {
+            mergedDrums.erase(std::remove_if(mergedDrums.begin(), mergedDrums.end(),
+                [](const QuantizedChord& ch) { return ch.pitches.empty(); }), mergedDrums.end());
+            mergedDrums.insert(mergedDrums.end(), polyMovedToV1.begin(), polyMovedToV1.end());
+            std::sort(mergedDrums.begin(), mergedDrums.end(), [](const QuantizedChord& a, const QuantizedChord& b) {
+                if (a.voice != b.voice) return a.voice < b.voice;
+                return a.startTick < b.startTick;
+            });
+            std::vector<QuantizedChord> reMerged;
+            for (const auto& ch : mergedDrums) {
+                if (!reMerged.empty() && reMerged.back().voice == ch.voice && reMerged.back().startTick == ch.startTick) {
+                    for (int pt : ch.pitches) {
+                        if (std::find(reMerged.back().pitches.begin(), reMerged.back().pitches.end(), pt) == reMerged.back().pitches.end()) {
+                            reMerged.back().pitches.push_back(pt);
+                        }
+                    }
+                } else {
+                    reMerged.push_back(ch);
+                }
+            }
+            mergedDrums = std::move(reMerged);
+        }
+
+        // Polyrhythm 3:2 cleanup for drum voices:
+        // In Voice 1 (lower voice), if a beat has only 1 or 2 hits (no 3-note triplet) and any hit landed
+        // on a triplet subdivision (160 or 320), snap it cleanly to straight eighth-note grid (0 or 240)
+        // so incomplete tuplets with fractional rests never appear.
+        for (size_t k = 0; k < mergedDrums.size(); ++k) {
+            if (mergedDrums[k].voice != 1) continue;
+            int bStart = (mergedDrums[k].startTick / 480) * 480;
+            // Count how many Voice 1 hits fall in this beat [bStart, bStart + 480)
+            size_t firstInBeat = k;
+            while (firstInBeat > 0 && mergedDrums[firstInBeat - 1].voice == 1 && mergedDrums[firstInBeat - 1].startTick >= bStart) {
+                --firstInBeat;
+            }
+            size_t lastInBeat = k;
+            while (lastInBeat + 1 < mergedDrums.size() && mergedDrums[lastInBeat + 1].voice == 1 && mergedDrums[lastInBeat + 1].startTick < bStart + 480) {
+                ++lastInBeat;
+            }
+            size_t countInBeat = lastInBeat - firstInBeat + 1;
+            if (countInBeat == 1) {
+                int off = mergedDrums[firstInBeat].startTick - bStart;
+                if (off == 160 || off == 320) {
+                    mergedDrums[firstInBeat].startTick = bStart + 240;
+                }
+            } else if (countInBeat == 2) {
+                int off0 = mergedDrums[firstInBeat].startTick - bStart;
+                int off1 = mergedDrums[lastInBeat].startTick - bStart;
+                if (off0 == 0 && (off1 == 160 || off1 == 320)) {
+                    mergedDrums[lastInBeat].startTick = bStart + 240;
+                } else if (off0 == 160 && off1 == 320) {
+                    mergedDrums[firstInBeat].startTick = bStart;
+                    mergedDrums[lastInBeat].startTick = bStart + 240;
+                }
+            }
+        }
+
         // Percussion duration rule:
         // Keep a 16th note (120 ticks) ONLY if another note follows immediately on the next 16th in the same voice,
         // or if it is the final 16th of a quarter-note beat (offset 360). Otherwise extend to the next note in the same beat
@@ -1077,6 +1211,19 @@ void MidiRecorder::writeToScore(
                 stemDir = (v == 0) ? DirectionV::UP : DirectionV::DOWN;
             }
             score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), stemDir);
+            const int noteEndTick = ch.startTick + safeDuration;
+            Measure* endNoteM = score->tick2measure(Fraction::fromTicks(std::max(ch.startTick, noteEndTick - 1)));
+            const int cleanLimit = endNoteM ? endNoteM->endTick().ticks() : noteEndTick;
+            for (Measure* cleanM = noteM; cleanM && cleanM->tick().ticks() < cleanLimit; cleanM = cleanM->nextMeasure()) {
+                for (Segment* s = cleanM->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                    int sTick = s->tick().ticks();
+                    if (sTick > ch.startTick && sTick < noteEndTick) {
+                        if (EngravingItem* trailingEl = s->element(track); trailingEl && trailingEl->isRest() && !toRest(trailingEl)->tuplet()) {
+                            score->undoRemoveElement(trailingEl);
+                        }
+                    }
+                }
+            }
 
             if (preserveVelocity && !ch.velocities.empty()) {
                 if (Segment* baseSeg = score->tick2segment(Fraction::fromTicks(ch.startTick), false, SegmentType::ChordRest)) {
