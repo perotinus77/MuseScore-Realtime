@@ -4,7 +4,7 @@ Version=3.7 # Version of the PortableApps format, not of MuseScore
 
 [Details]
 Name=MuseScore Realtime Portable
-AppId=MuseScoreRealtimePortable
+AppId=MuseScorePortable
 Publisher=MuseScore Limited and Others
 Homepage=https://github.com
 Donate=musescore.org/donate
