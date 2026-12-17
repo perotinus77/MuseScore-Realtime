@@ -658,10 +658,16 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
                 overallMin = std::min(overallMin, m);
             }
 
-            if ((overallMax >= 3 && overallMin <= 2) || (overallMax == 2 && overallMin == 2)) {
+            bool hasDuplePitch = false;
+            for (const auto& kv : maxPerBeatByPitch) {
+                if (kv.second == 2) {
+                    hasDuplePitch = true;
+                    break;
+                }
+            }
+            if (hasDuplePitch && (overallMax >= 3 || overallMax == 2)) {
                 int tripletPitch = -1;
                 if (overallMax == 2) {
-                    // Pick the pitch that actually lands on 160/320 triplet subdivisions as the Voice 0 triplet leader
                     for (const auto& ch : mergedDrums) {
                         if (ch.voice != 0 || ch.startTick < barStart || ch.startTick >= barStart + measureTicks) continue;
                         int off = ch.startTick % 480;
@@ -674,7 +680,7 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
                 std::set<int> pitchesToMove;
                 for (const auto& kv : maxPerBeatByPitch) {
                     if (overallMax >= 3) {
-                        if (kv.second <= 2) pitchesToMove.insert(kv.first);
+                        if (kv.second == 2) pitchesToMove.insert(kv.first);
                     } else if (kv.first != tripletPitch) {
                         pitchesToMove.insert(kv.first);
                     }
@@ -739,17 +745,28 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
                 ++lastInBeat;
             }
             size_t countInBeat = lastInBeat - firstInBeat + 1;
+            auto hasSimultaneousVoice0Hit = [&](int tick) {
+                for (const auto& ch0 : mergedDrums) {
+                    if (ch0.voice == 0 && ch0.startTick == tick) {
+                        return true;
+                    }
+                }
+                return false;
+            };
             if (countInBeat == 1) {
-                int off = mergedDrums[firstInBeat].startTick - bStart;
-                if (off == 160 || off == 320) {
+                int tick = mergedDrums[firstInBeat].startTick;
+                int off = tick - bStart;
+                if (off == 160 || (off == 320 && !hasSimultaneousVoice0Hit(tick))) {
                     mergedDrums[firstInBeat].startTick = bStart + 240;
                 }
             } else if (countInBeat == 2) {
-                int off0 = mergedDrums[firstInBeat].startTick - bStart;
-                int off1 = mergedDrums[lastInBeat].startTick - bStart;
-                if (off0 == 0 && (off1 == 160 || off1 == 320)) {
+                int tick0 = mergedDrums[firstInBeat].startTick;
+                int tick1 = mergedDrums[lastInBeat].startTick;
+                int off0 = tick0 - bStart;
+                int off1 = tick1 - bStart;
+                if (off0 == 0 && (off1 == 160 || (off1 == 320 && !hasSimultaneousVoice0Hit(tick1)))) {
                     mergedDrums[lastInBeat].startTick = bStart + 240;
-                } else if (off0 == 160 && off1 == 320) {
+                } else if (off0 == 160 && off1 == 320 && !hasSimultaneousVoice0Hit(tick0) && !hasSimultaneousVoice0Hit(tick1)) {
                     mergedDrums[firstInBeat].startTick = bStart;
                     mergedDrums[lastInBeat].startTick = bStart + 240;
                 }
@@ -1124,6 +1141,11 @@ void MidiRecorder::writeToScore(
                         }
                     }
                 }
+                if (v > 0) {
+                    if (Measure* anchorM = score->tick2measure(Fraction::fromTicks(beatStart)); anchorM && beatStart + 480 < anchorM->endTick().ticks()) {
+                        fillGapWithRests(track, beatStart + 480, anchorM->endTick().ticks());
+                    }
+                }
                 Rest* qRest = score->setRest(Fraction::fromTicks(beatStart), track, Fraction(1, 4), false, nullptr, false);
                 if (qRest) {
                     Tuplet* tuplet = score->addTuplet(qRest, Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
@@ -1145,22 +1167,38 @@ void MidiRecorder::writeToScore(
                             }
                         }
 
-                        // Populate occupied slots using official undo-aware setNoteRest / addNote
-                        std::vector<DurationElement*> initEls = tuplet->elements();
-                        for (int s = 0; s < 3 && s < static_cast<int>(initEls.size()); ++s) {
-                            if (slotChords.at(s) && !slotChords.at(s)->pitches.empty() && initEls[s] && initEls[s]->isChordRest()) {
-                                Segment* slotSeg = toChordRest(initEls[s])->segment();
-                                if (!slotSeg) continue;
-                                NoteVal nv0 = score->noteVal(slotChords.at(s)->pitches[0], staffIdx, true);
-                                score->setNoteRest(slotSeg, track, nv0, Fraction(1, 8), DirectionV::AUTO);
-                                if (slotChords.at(s)->pitches.size() > 1) {
-                                    if (EngravingItem* el = slotSeg->element(track); el && el->isChord()) {
-                                        Chord* c = toChord(el);
-                                        for (size_t pi = 1; pi < slotChords.at(s)->pitches.size(); ++pi) {
-                                            NoteVal nv = score->noteVal(slotChords.at(s)->pitches[pi], staffIdx, true);
-                                            score->addNote(c, nv);
-                                        }
+                        // Populate occupied slots using official undo-aware setNoteRest / addNote.
+                        // If slot 0 and slot 2 are occupied while slot 1 is empty (classic triplet shuffle),
+                        // write slot 0 as a triplet quarter note (1/4) followed by slot 2 as a triplet eighth (1/8).
+                        auto populateTupletElem = [&](DurationElement* el, const QuantizedChord* qch, const Fraction& durFrac) {
+                            if (!el || !el->isChordRest() || !qch || qch->pitches.empty()) return;
+                            Segment* slotSeg = toChordRest(el)->segment();
+                            if (!slotSeg) return;
+                            NoteVal nv0 = score->noteVal(qch->pitches[0], staffIdx, true);
+                            score->setNoteRest(slotSeg, track, nv0, durFrac, DirectionV::AUTO);
+                            if (qch->pitches.size() > 1) {
+                                Segment* freshSeg = score->tick2segment(slotSeg->tick(), false, SegmentType::ChordRest);
+                                if (EngravingItem* created = (freshSeg ? freshSeg->element(track) : slotSeg->element(track)); created && created->isChord()) {
+                                    Chord* crd = toChord(created);
+                                    for (size_t pi = 1; pi < qch->pitches.size(); ++pi) {
+                                        NoteVal nv = score->noteVal(qch->pitches[pi], staffIdx, true);
+                                        score->addNote(crd, nv);
                                     }
+                                }
+                            }
+                        };
+
+                        std::vector<DurationElement*> initEls = tuplet->elements();
+                        if (slotChords[0] && !slotChords[1] && slotChords[2] && initEls.size() >= 3) {
+                            populateTupletElem(initEls[0], slotChords[0], Fraction(1, 4));
+                            std::vector<DurationElement*> afterEls = tuplet->elements();
+                            if (!afterEls.empty()) {
+                                populateTupletElem(afterEls.back(), slotChords[2], Fraction(1, 8));
+                            }
+                        } else {
+                            for (int s = 0; s < 3 && s < static_cast<int>(initEls.size()); ++s) {
+                                if (slotChords.at(s)) {
+                                    populateTupletElem(initEls[s], slotChords.at(s), Fraction(1, 8));
                                 }
                             }
                         }
