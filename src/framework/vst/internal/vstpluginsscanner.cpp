@@ -28,6 +28,10 @@
 #include "platform/macos/macosvstmodulepaths.h"
 #endif
 
+#include <QDir>
+#include <QDirIterator>
+#include <QFileInfo>
+
 #include "log.h"
 
 using namespace muse;
@@ -65,7 +69,16 @@ io::paths_t VstPluginsScanner::scanPlugins() const
     TRACEFUNC;
 
     std::set<io::path_t> unique = pluginPathsFromDefaultLocation();
-    std::set<io::path_t> custom = pluginPathsFromCustomLocations(configuration()->userVstDirectories());
+    io::paths_t searchDirs = configuration()->userVstDirectories();
+#ifdef Q_OS_LINUX
+    searchDirs.push_back(io::path_t(QDir::homePath() + "/VST3"));
+    searchDirs.push_back(io::path_t(QDir::homePath() + "/.vst3"));
+    searchDirs.push_back(io::path_t("/usr/lib64/vst3"));
+    searchDirs.push_back(io::path_t("/usr/lib/vst3"));
+    searchDirs.push_back(io::path_t("/usr/local/lib64/vst3"));
+    searchDirs.push_back(io::path_t("/usr/local/lib/vst3"));
+#endif
+    std::set<io::path_t> custom = pluginPathsFromCustomLocations(searchDirs);
     unique.insert(custom.begin(), custom.end());
 
     return { unique.begin(), unique.end() };
@@ -76,13 +89,19 @@ std::set<io::path_t> VstPluginsScanner::pluginPathsFromCustomLocations(const io:
     std::set<io::path_t> result;
 
     for (const io::path_t& path : customPaths) {
-        RetVal<io::paths_t> paths = fileSystem()->scanFiles(path, { VST3_PACKAGE_FILTER });
-        if (!paths.ret) {
-            LOGE() << paths.ret.toString();
+        const QString rootStr = path.toQString();
+        if (rootStr.isEmpty() || !QFileInfo::exists(rootStr)) {
             continue;
         }
 
-        result.insert(paths.val.begin(), paths.val.end());
+        QDirIterator it(rootStr, QStringList() << "*.vst3", QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString entry = it.next();
+            if (QFileInfo(entry).path().contains(".vst3")) {
+                continue;
+            }
+            result.insert(io::path_t(entry));
+        }
     }
 
     return result;
