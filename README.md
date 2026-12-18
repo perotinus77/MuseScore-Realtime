@@ -5,6 +5,8 @@
 
 > **AI-Assisted Software:** This application was developed with the assistance of Artificial Intelligence (AI).
 
+**Disclaimer:** *MuseScore Realtime is an independent, unofficial community fork of MuseScore Studio and is not affiliated with, endorsed by, or sponsored by MuseScore Limited / Muse Group. "MuseScore" is a registered trademark of MuseScore Limited.*
+
 An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MIDI recording** directly onto the score with intelligent post-recording quantization, polyphonic voice separation, drumkit voicing, and swing-to-straight notation conversion.
 
 🔗 **Download pre-built binaries (Windows `.msi` & Portable `.paf.exe`, macOS `.dmg`, Linux `.AppImage`):**  
