@@ -1175,7 +1175,8 @@ void MidiRecorder::writeToScore(
                             Segment* slotSeg = toChordRest(el)->segment();
                             if (!slotSeg) return;
                             NoteVal nv0 = score->noteVal(qch->pitches[0], staffIdx, true);
-                            score->setNoteRest(slotSeg, track, nv0, durFrac, DirectionV::AUTO);
+                            DirectionV tupletStemDir = (isDrumStaff && !voiceChords[1].empty()) ? ((v == 0) ? DirectionV::UP : DirectionV::DOWN) : DirectionV::AUTO;
+                            score->setNoteRest(slotSeg, track, nv0, durFrac, tupletStemDir);
                             if (qch->pitches.size() > 1) {
                                 Segment* freshSeg = score->tick2segment(slotSeg->tick(), false, SegmentType::ChordRest);
                                 if (EngravingItem* created = (freshSeg ? freshSeg->element(track) : slotSeg->element(track)); created && created->isChord()) {
