@@ -1141,7 +1141,7 @@ void MidiRecorder::writeToScore(
                         }
                     }
                 }
-                if (v > 0) {
+                if (isDrumStaff && v > 0) {
                     if (Measure* anchorM = score->tick2measure(Fraction::fromTicks(beatStart)); anchorM && beatStart + 480 < anchorM->endTick().ticks()) {
                         fillGapWithRests(track, beatStart + 480, anchorM->endTick().ticks());
                     }
@@ -1190,7 +1190,7 @@ void MidiRecorder::writeToScore(
                         };
 
                         std::vector<DurationElement*> initEls = tuplet->elements();
-                        if (slotChords[0] && !slotChords[1] && slotChords[2] && initEls.size() >= 3) {
+                        if (isDrumStaff && slotChords[0] && !slotChords[1] && slotChords[2] && initEls.size() >= 3) {
                             populateTupletElem(initEls[0], slotChords[0], Fraction(1, 4));
                             std::vector<DurationElement*> afterEls = tuplet->elements();
                             if (!afterEls.empty()) {
@@ -1250,7 +1250,7 @@ void MidiRecorder::writeToScore(
                 stemDir = (v == 0) ? DirectionV::UP : DirectionV::DOWN;
             }
             score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), stemDir);
-            if (v > 0 && (ch.startTick % 240) != 0) {
+            if (isDrumStaff && v > 0 && (ch.startTick % 240) != 0) {
                 const int noteEndTick = ch.startTick + safeDuration;
                 Measure* endNoteM = score->tick2measure(Fraction::fromTicks(std::max(ch.startTick, noteEndTick - 1)));
                 const int cleanLimit = endNoteM ? endNoteM->endTick().ticks() : noteEndTick;
