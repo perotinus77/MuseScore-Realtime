@@ -1249,15 +1249,17 @@ void MidiRecorder::writeToScore(
                 stemDir = (v == 0) ? DirectionV::UP : DirectionV::DOWN;
             }
             score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), stemDir);
-            const int noteEndTick = ch.startTick + safeDuration;
-            Measure* endNoteM = score->tick2measure(Fraction::fromTicks(std::max(ch.startTick, noteEndTick - 1)));
-            const int cleanLimit = endNoteM ? endNoteM->endTick().ticks() : noteEndTick;
-            for (Measure* cleanM = noteM; cleanM && cleanM->tick().ticks() < cleanLimit; cleanM = cleanM->nextMeasure()) {
-                for (Segment* s = cleanM->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
-                    int sTick = s->tick().ticks();
-                    if (sTick > ch.startTick && sTick < noteEndTick) {
-                        if (EngravingItem* trailingEl = s->element(track); trailingEl && trailingEl->isRest() && !toRest(trailingEl)->tuplet()) {
-                            score->undoRemoveElement(trailingEl);
+            if (v > 0 && (ch.startTick % 240) != 0) {
+                const int noteEndTick = ch.startTick + safeDuration;
+                Measure* endNoteM = score->tick2measure(Fraction::fromTicks(std::max(ch.startTick, noteEndTick - 1)));
+                const int cleanLimit = endNoteM ? endNoteM->endTick().ticks() : noteEndTick;
+                for (Measure* cleanM = noteM; cleanM && cleanM->tick().ticks() < cleanLimit; cleanM = cleanM->nextMeasure()) {
+                    for (Segment* s = cleanM->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                        int sTick = s->tick().ticks();
+                        if (sTick > ch.startTick && sTick < noteEndTick) {
+                            if (EngravingItem* trailingEl = s->element(track); trailingEl && trailingEl->isRest() && !toRest(trailingEl)->tuplet()) {
+                                score->undoRemoveElement(trailingEl);
+                            }
                         }
                     }
                 }
@@ -1689,7 +1691,7 @@ void MidiRecorder::writeToScore(
         }
     }
 
-    if (regroupRhythms) {
+    if (regroupRhythms && !isDrumStaff) {
         Fraction regStart = Fraction::fromTicks(recordingStartTick);
         Fraction regEnd   = Fraction::fromTicks(clearEndTick);
         for (int v = 0; v < static_cast<int>(VOICES); ++v) {
