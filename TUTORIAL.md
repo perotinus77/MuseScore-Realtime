@@ -8,7 +8,7 @@
 
 ### Before You Start (1-Minute Setup)
 1. Connect your MIDI keyboard or controller (USB MIDI, Bluetooth MIDI, or virtual MIDI port).
-2. Open **Edit → Preferences → I/O** (macOS: **MuseScore Realtime → Preferences → I/O**):
+2. Open **Edit → Preferences → Audio & MIDI → MIDI Input** (macOS: **MuseScore Realtime → Settings → Audio & MIDI → MIDI Input**):
    - Select your MIDI input device.
    - Set the audio buffer size to **256 samples or lower** (e.g., **128** or **256 samples**) for low-latency live playing; automatic latency compensation will adjust for your buffer size.
 3. Create or open a score, make sure **Play** works properly, and select the measure where you want to start recording.
@@ -65,7 +65,7 @@
 
 ### Zanim zaczniesz (konfiguracja w 1 minutę)
 1. Podłącz klawiaturę sterującą lub kontroler MIDI (USB MIDI, Bluetooth MIDI lub wirtualny port MIDI).
-2. Wejdź w **Edycja → Preferencje → Wejście/Wyjście (I/O)** (macOS: **MuseScore Realtime → Preferencje → I/O**):
+2. Wejdź w **Edycja → Ustawienia → Dźwięk i MIDI → Wejście MIDI** (macOS: **MuseScore Realtime → Ustawienia → Dźwięk i MIDI → Wejście MIDI**):
    - Wybierz swoje urządzenie wejściowe MIDI.
    - Ustaw rozmiar bufora audio na **256 próbek lub mniej** (np. **128** lub **256 próbek**), aby zachować niskie opóźnienie odsłuchu podczas gry; automatyczna kompensacja latencji dopasuje się do wybranego bufora.
 3. Otwórz lub utwórz partyturę, upewnij się, że odtwarzanie działa, i kliknij takt, od którego chcesz rozpocząć nagrywanie.
